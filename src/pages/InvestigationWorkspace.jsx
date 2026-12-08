@@ -2,29 +2,22 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FiArrowLeft, FiFileText, FiAlertTriangle, FiAlertCircle, FiCheckCircle, FiClock, FiPlus, FiTrash2, FiEdit2, FiSearch, FiX, FiCheck, FiChevronRight, FiActivity, FiShare2 } from 'react-icons/fi';
 import Button from '../components/common/Button';
+import LiveThreatLookup from '../components/incidents/LiveThreatLookup';
 import { getIncidents, getInvestigation, saveInvestigation, getAvailableScanners, REL_TYPES, EV_TYPES } from '../utils/incidentStorage';
 import { ROUTES } from '../constants/routes';
 
 const STAGES = ['Review incident', 'Collect evidence', 'Build timeline', 'Document findings', 'Review investigation'];
 const NODE_COLS = { incident: { stroke: '#00e5bf', fill: '#092523', text: '#00e5bf', badge: 'bg-primary/20 text-primary border-primary/30', icon: '🛡️' }, url: { stroke: '#38bdf8', fill: '#0a2336', text: '#38bdf8', badge: 'bg-sky-500/20 text-sky-400 border-sky-500/30', icon: '🔗' }, qr: { stroke: '#c084fc', fill: '#221136', text: '#c084fc', badge: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: '▦' }, scanner: { stroke: '#fbbf24', fill: '#2d2008', text: '#fbbf24', badge: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: '⚡' }, evidence: { stroke: '#2dd4bf', fill: '#082522', text: '#2dd4bf', badge: 'bg-teal-500/20 text-teal-400 border-teal-500/30', icon: '📄' }, screenshot: { stroke: '#34d399', fill: '#0c271d', text: '#34d399', badge: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30', icon: '📷' }, finding: { stroke: '#f43f5e', fill: '#330c17', text: '#f43f5e', badge: 'bg-rose-500/20 text-rose-400 border-rose-500/30', icon: '⚠️' } };
-const makeDnsEv = (res, blk) => ({ id: `ev-bdns-${Date.now()}`, title: res.domain, type: 'URL', source: 'BoundaryDNS CTI', description: `BoundaryDNS verdict: ${blk ? 'BLOCKED' : 'ALLOWED'} (action: ${res.action || 'evaluated'}${res.reason ? `, reason: ${res.reason}` : ''}). Evaluation source: Boundary Logic Labs threat intel.`, relevance: blk ? 'High' : 'Low', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+const tlMs = (ts) => { const n = Date.parse(ts); return Number.isNaN(n) ? 0 : n; };
+const fmtTl = (ts) => (!ts || !/^\d{4}-\d{2}-\d{2}T/.test(ts) || Number.isNaN(Date.parse(ts)) ? ts : new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
 
 export default function InvestigationWorkspace() {
   const navigate = useNavigate(), { incidentId: paramId } = useParams(), [params, setParams] = useSearchParams(), activeId = paramId || params.get('id');
   const [incidents] = useState(() => getIncidents()), incident = useMemo(() => incidents.find((i) => i.id === activeId) || incidents[0] || null, [incidents, activeId]);
   const [inv, setInv] = useState(() => incident ? getInvestigation(incident.id, incident) : null), [selNodeId, setSelNodeId] = useState('incident'), [saveStatus, setSaveStatus] = useState('Saved');
   const [evSearch, setEvSearch] = useState(''), [evType, setEvType] = useState('All'), [evRel, setEvRel] = useState('All'), [modal, setModal] = useState(null), saveTimer = useRef(null);
-  const [dnsInput, setDnsInput] = useState(''), [dnsLoading, setDnsLoading] = useState(false), [dnsErr, setDnsErr] = useState(''), [dnsResult, setDnsResult] = useState(null);
 
-  useEffect(() => {
-    if (incident) {
-      const timer = setTimeout(() => {
-        setInv(getInvestigation(incident.id, incident));
-        setSelNodeId('incident');
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [incident]);
+  useEffect(() => { if (incident) { setInv(getInvestigation(incident.id, incident)); setSelNodeId('incident'); } }, [incident?.id]);
 
   const updateInv = (fn) => setInv((prev) => {
     const next = typeof fn === 'function' ? fn(prev) : { ...prev, ...fn };
@@ -51,7 +44,7 @@ export default function InvestigationWorkspace() {
   });
 
   const saveEv = (item) => { updateInv((p) => ({ ...p, evidence: p.evidence.some((e) => e.id === item.id) ? p.evidence.map((e) => e.id === item.id ? item : e) : [item, ...p.evidence], relationships: p.relationships.some((r) => r.to === item.id) ? p.relationships : [...p.relationships, { id: `rel-${item.id}`, from: 'incident', to: item.id, label: 'supports' }] })); setModal(null); };
-  const saveTl = (item) => { updateInv((p) => ({ ...p, timeline: (p.timeline.some((t) => t.id === item.id) ? p.timeline.map((t) => t.id === item.id ? item : t) : [...p.timeline, item]).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || '')) })); setModal(null); };
+  const saveTl = (item) => { const entry = { ...item, timestamp: item.timestamp || new Date().toISOString() }; updateInv((p) => ({ ...p, timeline: (p.timeline.some((t) => t.id === entry.id) ? p.timeline.map((t) => t.id === entry.id ? entry : t) : [entry, ...p.timeline]).sort((a, b) => tlMs(b.timestamp) - tlMs(a.timestamp)) })); setModal(null); };
   const saveFn = (item) => { updateInv((p) => ({ ...p, findings: p.findings.some((f) => f.id === item.id) ? p.findings.map((f) => f.id === item.id ? item : f) : [...p.findings, item], relationships: p.relationships.some((r) => r.to === item.id) ? p.relationships : [...p.relationships, { id: `rel-${item.id}`, from: 'incident', to: item.id, label: item.classification === 'False Positive' ? 'contradicts' : 'related to' }] })); setModal(null); };
   const delItem = () => {
     const { type, id } = modal.data;
@@ -61,34 +54,6 @@ export default function InvestigationWorkspace() {
 
   const filteredEv = (inv?.evidence || []).filter((e) => (!evSearch || e.title.toLowerCase().includes(evSearch.toLowerCase()) || e.description.toLowerCase().includes(evSearch.toLowerCase())) && (evType === 'All' || e.type === evType) && (evRel === 'All' || e.relevance === evRel));
   const scans = useMemo(() => getAvailableScanners(), []);
-
-  const extractDomain = (raw) => (!raw ? '' : raw.trim().replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, '').split('/')[0].split('?')[0].split('#')[0].split(':')[0].trim().toLowerCase());
-  const handleBoundaryCheck = async (e) => {
-    if (e) e.preventDefault();
-    setDnsErr('');
-    const cleaned = extractDomain(dnsInput);
-    if (!cleaned) { setDnsErr('Please enter a domain or URL.'); return; }
-    if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(cleaned)) { setDnsErr('Invalid domain format. Enter a valid hostname (e.g. evil.com).'); return; }
-    if (dnsLoading || (dnsResult && dnsResult.domain === cleaned)) return;
-    setDnsLoading(true); setDnsResult(null);
-    const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
-    try {
-      const res = await fetch(`https://dns.boundarylogiclabs.com/check?name=${encodeURIComponent(cleaned)}`, { signal: c.signal });
-      clearTimeout(t);
-      if (!res.ok) { const b = await res.json().catch(() => null); throw new Error(b?.error || `HTTP ${res.status}`); }
-      const data = await res.json();
-      if (!data || typeof data.blocked !== 'boolean') throw new Error('Inconclusive telemetry returned.');
-      setDnsResult(data);
-    } catch (err) {
-      clearTimeout(t);
-      setDnsErr(err.name === 'AbortError' ? 'Lookup timed out after 8s.' : (err.message || 'Network error contacting BoundaryDNS.'));
-    } finally { setDnsLoading(false); }
-  };
-  const isDnsSaved = Boolean(dnsResult && (inv?.evidence || []).some((e) => e.source?.includes('BoundaryDNS') && e.title?.toLowerCase() === dnsResult.domain?.toLowerCase()));
-  const handleAddDnsEvidence = () => {
-    if (!dnsResult?.domain || isDnsSaved) return;
-    saveEv(makeDnsEv(dnsResult, Boolean(dnsResult.blocked)));
-  };
 
   if (!incident || !inv) return <div className="p-10 text-center text-text-muted space-y-3"><FiAlertCircle size={32} className="text-amber-400 mx-auto" /><p className="text-sm">No Incident Selected.</p><Button variant="primary" size="sm" onClick={() => navigate(ROUTES.INCIDENTS)}>Command Center</Button></div>;
   const checkDone = inv.checklist.filter(Boolean).length;
@@ -150,29 +115,7 @@ export default function InvestigationWorkspace() {
         </div>
       </div>
 
-      <div className="bg-[#0b101b] border border-border/80 rounded-xl p-3 sm:p-3.5 shadow space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded bg-accent/15 border border-accent/30 flex items-center justify-center text-accent font-mono text-[10px] font-bold">CTI</div>
-            <div><h3 className="font-display font-bold text-xs uppercase tracking-wider text-text-primary flex items-center gap-1.5">BoundaryDNS Threat Intelligence <span className="font-mono text-[9px] text-accent bg-accent/10 border border-accent/30 px-1.5 py-0.2 rounded">BOUNDARY LOGIC LABS</span></h3><p className="text-[10px] text-text-muted">Query perimeter resolver intelligence for live threat classifications, domain reputation, and feed reasons.</p></div>
-          </div>
-          <span className="text-[9px] font-mono text-text-muted hidden sm:inline">Endpoint: dns.boundarylogiclabs.com/check</span>
-        </div>
-        <form onSubmit={handleBoundaryCheck} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <div className="relative flex-1"><FiSearch size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" /><input type="text" placeholder="Enter domain or URL to evaluate (e.g. evil.com, https://phish.net/login)..." value={dnsInput} onChange={(e) => { setDnsInput(e.target.value); if (dnsErr) setDnsErr(''); }} disabled={dnsLoading} className="w-full bg-[#070b12] border border-border rounded-lg pl-8 pr-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent outline-none" /></div>
-          <Button type="submit" variant="primary" size="sm" disabled={dnsLoading || !dnsInput.trim()} className="bg-primary hover:bg-primary-hover text-black font-bold shrink-0 min-w-[120px] justify-center">{dnsLoading ? 'Checking...' : 'Check Domain'}</Button>
-        </form>
-        {dnsErr && <div className="p-2 rounded bg-danger/10 border border-danger/30 text-danger text-[11px] flex items-center gap-2"><FiAlertTriangle size={13} className="shrink-0" /><span>{dnsErr}</span></div>}
-        {dnsResult && (
-          <div className="p-2.5 rounded-lg bg-[#070b12] border border-border/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs font-bold text-text-primary">{dnsResult.domain}</span><span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${dnsResult.blocked ? 'bg-danger/20 text-danger border-danger/40' : 'bg-primary/20 text-primary border-primary/40'}`}>{dnsResult.blocked ? 'BLOCKED / THREAT DETECTED' : 'ALLOWED / NO ACTIVE BLOCK'}</span><span className="text-[10px] font-mono text-text-muted">Action: <strong className="text-text-secondary font-mono">{dnsResult.action || 'evaluated'}</strong></span>{dnsResult.reason && <span className="text-[10px] font-mono text-text-muted">Reason: <strong className="text-rose-400 font-mono">{dnsResult.reason}</strong></span>}</div>
-              <p className="text-[10px] text-text-muted leading-relaxed">{dnsResult.blocked ? '⚠️ Flagged by BoundaryDNS perimeter intelligence. Active DNS resolution blocked across monitored resolvers.' : 'ℹ️ Not blocked in BoundaryDNS threat feeds at query time. A clean DNS record does not guarantee safety across all attack vectors.'}</p>
-            </div>
-            <div className="shrink-0"><Button type="button" size="sm" variant={isDnsSaved ? 'outline' : 'primary'} disabled={Boolean(isDnsSaved)} onClick={handleAddDnsEvidence} icon={isDnsSaved ? FiCheck : FiPlus} className={isDnsSaved ? 'border-border text-text-muted' : 'bg-accent/20 border-accent/40 text-accent hover:bg-accent/30'}>{isDnsSaved ? 'Saved in Evidence' : 'Add to Evidence'}</Button></div>
-          </div>
-        )}
-      </div>
+      <LiveThreatLookup inv={inv} onSaveEvidence={saveEv} onAddTimeline={saveTl} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 items-stretch">
         <div className="bg-[#0b101b] border border-border/80 rounded-xl p-3 flex flex-col justify-between shadow space-y-2">
@@ -185,8 +128,8 @@ export default function InvestigationWorkspace() {
 
         <div className="bg-[#0b101b] border border-border/80 rounded-xl p-3 flex flex-col justify-between shadow space-y-2">
           <div className="space-y-2">
-            <div className="flex items-center justify-between"><h3 className="font-display font-bold text-xs uppercase text-text-primary flex items-center gap-1.5"><FiClock size={12} className="text-accent" /> Timeline ({inv.timeline.length})</h3><button onClick={() => setModal({ type: 'tl', data: { id: `tl-${Date.now()}`, title: '', type: 'Analyst Action', description: '', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } })} className="text-[10px] font-bold text-accent hover:underline flex items-center gap-0.5 cursor-pointer"><FiPlus size={11} /> Add</button></div>
-            <div className="relative pl-2.5 border-l border-border/80 space-y-2.5 max-h-60 overflow-y-auto">{inv.timeline.map((evt) => (<div key={evt.id} className="relative group text-[10px]"><span className="absolute -left-[14px] top-1 w-1.5 h-1.5 rounded-full bg-accent" /><div className="flex items-center justify-between gap-1"><span className="font-mono text-[8px] text-text-muted">{evt.timestamp}</span><span className="px-1 py-0.2 rounded text-[8px] font-mono bg-bg-elevated border border-border text-accent">{evt.type}</span><button onClick={() => setModal({ type: 'del', data: { type: 'timeline', id: evt.id, name: evt.title } })} className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-danger cursor-pointer"><FiTrash2 size={9} /></button></div><p className="font-semibold text-text-primary mt-0.5">{evt.title}</p><p className="text-[9px] text-text-secondary leading-snug">{evt.description}</p></div>))}</div>
+            <div className="flex items-center justify-between"><h3 className="font-display font-bold text-xs uppercase text-text-primary flex items-center gap-1.5"><FiClock size={12} className="text-accent" /> Timeline ({inv.timeline.length})</h3><button onClick={() => setModal({ type: 'tl', data: { id: `tl-${Date.now()}`, title: '', type: 'Analyst Action', description: '', timestamp: new Date().toISOString() } })} className="text-[10px] font-bold text-accent hover:underline flex items-center gap-0.5 cursor-pointer"><FiPlus size={11} /> Add</button></div>
+            <div className="relative pl-2.5 border-l border-border/80 space-y-2.5 max-h-60 overflow-y-auto">{[...inv.timeline].sort((a, b) => tlMs(b.timestamp) - tlMs(a.timestamp)).map((evt) => (<div key={evt.id} className="relative group text-[10px]"><span className="absolute -left-[14px] top-1 w-1.5 h-1.5 rounded-full bg-accent" /><div className="flex items-center justify-between gap-1"><span className="font-mono text-[8px] text-text-muted">{fmtTl(evt.timestamp)}</span><span className="px-1 py-0.2 rounded text-[8px] font-mono bg-bg-elevated border border-border text-accent">{evt.type}</span><button onClick={() => setModal({ type: 'del', data: { type: 'timeline', id: evt.id, name: evt.title } })} className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-danger cursor-pointer"><FiTrash2 size={9} /></button></div><p className="font-semibold text-text-primary mt-0.5">{evt.title}</p><p className="text-[9px] text-text-secondary leading-snug">{evt.description}</p></div>))}</div>
           </div>
         </div>
 
