@@ -10,7 +10,8 @@ import MonthlyScansChart from '../components/charts/MonthlyScansChart';
 import RiskDistributionChart from '../components/charts/RiskDistributionChart';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../constants/routes';
-import { LiveThreatMapPreview } from './features/ComingSoonFeature';
+// REVERSIBLE REMOVAL: Uncomment alongside LiveThreatMapPreview JSX below to restore
+// import { LiveThreatMapPreview } from './features/ComingSoonFeature';
 import {
   dashboardCards, weeklyThreats, monthlyScans, riskDistribution, recentActivity,
 } from '../data/mockDashboard';

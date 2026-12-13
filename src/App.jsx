@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { store } from './store/store';
@@ -5,39 +6,44 @@ import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 
+// Eager public entry & authentication pages
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import SignUp from './pages/SignUp';
 import ForgotPassword from './pages/ForgotPassword';
-import Dashboard from './pages/Dashboard';
-import IncidentCommandCenter from './pages/IncidentCommandCenter';
-import InvestigationWorkspace from './pages/InvestigationWorkspace';
-import IncidentResolutionReport from './pages/IncidentResolutionReport';
-import Profile from './pages/Profile';
-import Settings from './pages/Settings';
-
-// Feature pages
-import ScreenshotAnalyzer from './pages/features/ScreenshotAnalyzer';
-import PhishingSimulator from './pages/features/PhishingSimulator';
-import PhishingChallenge from './modules/phishing-challenge/PhishingChallenge';
-import PasswordSecurity from './pages/PasswordSecurity';
-import CyberRescue from './pages/features/CyberRescue';
-import SecurityCenter from './pages/features/SecurityCenter';
-import ComingSoonFeature from './pages/features/ComingSoonFeature';
-import VisualPhishingLab from './pages/features/VisualPhishingLab';
-import EmailForensicsLab from './pages/features/EmailForensicsLab';
-import EmailAccountDiscovery from './pages/features/EmailAccountDiscovery';
-import WebcamSecurityLab from './pages/features/WebcamSecurityLab';
-
-// Teammate Web Security pages
-import URLScanner from './components/URLScanner';
-import QRSecurityPage from './modules/qr-security/QRSecurityPage';
-import FakeWebsiteChallenge from './modules/fake-website-challenge/FakeWebsiteChallenge';
 
 import ProtectedRoute from './components/layout/ProtectedRoute';
 import DashboardLayout from './components/layout/DashboardLayout';
+import Loader from './components/common/Loader';
+import RouteErrorBoundary from './components/common/RouteErrorBoundary';
 
 import { ROUTES } from './constants/routes';
+
+// Lazy-loaded protected core & incident pages
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const IncidentCommandCenter = lazy(() => import('./pages/IncidentCommandCenter'));
+const InvestigationWorkspace = lazy(() => import('./pages/InvestigationWorkspace'));
+const IncidentResolutionReport = lazy(() => import('./pages/IncidentResolutionReport'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Settings = lazy(() => import('./pages/Settings'));
+
+// Lazy-loaded feature pages
+const ScreenshotAnalyzer = lazy(() => import('./pages/features/ScreenshotAnalyzer'));
+const PhishingSimulator = lazy(() => import('./pages/features/PhishingSimulator'));
+const PhishingChallenge = lazy(() => import('./modules/phishing-challenge/PhishingChallenge'));
+const PasswordSecurity = lazy(() => import('./pages/PasswordSecurity'));
+const CyberRescue = lazy(() => import('./pages/features/CyberRescue'));
+const SecurityCenter = lazy(() => import('./pages/features/SecurityCenter'));
+const ComingSoonFeature = lazy(() => import('./pages/features/ComingSoonFeature'));
+const VisualPhishingLab = lazy(() => import('./pages/features/VisualPhishingLab'));
+const EmailForensicsLab = lazy(() => import('./pages/features/EmailForensicsLab'));
+const EmailAccountDiscovery = lazy(() => import('./pages/features/EmailAccountDiscovery'));
+const WebcamSecurityLab = lazy(() => import('./pages/features/WebcamSecurityLab'));
+
+// Lazy-loaded teammate Web Security pages
+const URLScanner = lazy(() => import('./components/URLScanner'));
+const QRSecurityPage = lazy(() => import('./modules/qr-security/QRSecurityPage'));
+const FakeWebsiteChallenge = lazy(() => import('./modules/fake-website-challenge/FakeWebsiteChallenge'));
 
 function App() {
   return (
@@ -46,7 +52,15 @@ function App() {
         <ToastProvider>
           <AuthProvider>
             <BrowserRouter>
-            <Routes>
+              <RouteErrorBoundary>
+                <Suspense
+                  fallback={
+                    <div className="min-h-screen flex items-center justify-center bg-bg">
+                      <Loader size="lg" label="Loading CyberShield workspace..." />
+                    </div>
+                  }
+                >
+                  <Routes>
 
               {/* Public Routes */}
               <Route path={ROUTES.HOME} element={<Landing />} />
@@ -159,8 +173,10 @@ function App() {
                 element={<Navigate to={ROUTES.HOME} replace />}
               />
 
-            </Routes>
-          </BrowserRouter>
+                  </Routes>
+                </Suspense>
+              </RouteErrorBoundary>
+            </BrowserRouter>
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>
