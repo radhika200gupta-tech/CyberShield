@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import EmailForensicsLab from './EmailForensicsLab';
@@ -33,16 +33,16 @@ describe('EmailForensicsLab and EmailAccountDiscovery UI', () => {
       screen.getByText(/An email address alone cannot be evaluated/i)
     ).toBeInTheDocument();
 
-    await user.clear(textarea);
-    await user.type(
-      textarea,
-      [
-        'Authentication-Results: mx.example.com; spf=fail; dkim=pass; dmarc=fail',
-        'From: "PayPal Security" <alert@evil-domain.test>',
-        'Reply-To: drop@gmail.com',
-        'Subject: Account Suspended',
-      ].join('\n')
-    );
+    fireEvent.change(textarea, {
+      target: {
+        value: [
+          'Authentication-Results: mx.example.com; spf=fail; dkim=pass; dmarc=fail',
+          'From: "PayPal Security" <alert@evil-domain.test>',
+          'Reply-To: drop@gmail.com',
+          'Subject: Account Suspended',
+        ].join('\n'),
+      },
+    });
 
     await user.click(screen.getByRole('button', { name: /analyze email/i }));
 

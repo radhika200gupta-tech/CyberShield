@@ -19,6 +19,15 @@ export default function Navbar() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+
   return (
     <header
       className={classNames(
@@ -44,6 +53,7 @@ export default function Navbar() {
         </div>
 
         <button
+          type="button"
           className="lg:hidden text-text-primary"
           onClick={() => setMobileOpen((o) => !o)}
           aria-label="Toggle menu"
@@ -73,8 +83,8 @@ export default function Navbar() {
                 </a>
               ))}
               <div className="flex items-center gap-3 pt-4">
-                <Button variant="outline" size="sm" fullWidth onClick={() => navigate(ROUTES.LOGIN)}>Log In</Button>
-                <Button variant="primary" size="sm" fullWidth onClick={() => navigate(ROUTES.SIGNUP)}>Get Started</Button>
+                <Button variant="outline" size="sm" fullWidth onClick={() => { setMobileOpen(false); navigate(ROUTES.LOGIN); }}>Log In</Button>
+                <Button variant="primary" size="sm" fullWidth onClick={() => { setMobileOpen(false); navigate(ROUTES.SIGNUP); }}>Get Started</Button>
               </div>
             </div>
           </motion.div>

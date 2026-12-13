@@ -199,6 +199,7 @@ export default function VisualPhishingLab() {
       {/* Hidden file input for Replace screenshot action */}
       <input
         type="file"
+        aria-label="Replace screenshot image"
         ref={fileInputRef}
         accept="image/png,image/jpeg,image/webp"
         onChange={handleHiddenFileInputChange}

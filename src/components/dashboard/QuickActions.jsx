@@ -19,7 +19,7 @@ export default function QuickActions() {
     <div className="space-y-3">
       <div className="flex items-center gap-2 mb-4">
         <div className="w-1.5 h-1.5 bg-accent rounded-full animate-pulse" />
-        <h3 className="text-xs font-semibold text-text-muted uppercase tracking-widest">Active Security Tools</h3>
+        <h2 className="text-xs font-semibold text-text-muted uppercase tracking-widest">Active Security Tools</h2>
       </div>
       
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 w-full min-w-0">

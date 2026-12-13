@@ -436,6 +436,7 @@ export default function ScreenshotAnalyzer() {
             >
               <input
                 type="file"
+                aria-label="Upload screenshot file"
                 className="hidden"
                 ref={fileInputRef}
                 accept="image/png, image/jpeg, image/jpg, image/webp"

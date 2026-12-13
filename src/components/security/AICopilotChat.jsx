@@ -1432,6 +1432,50 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
   const isFreshConversation = messages.length <= 1 && !activeThreatContext;
 
+  // Dismiss topmost Security Copilot overlay/modal on Escape key
+  useEffect(() => {
+    const hasOverlay =
+      isClearConfirmOpen ||
+      isVoiceCommandsModalOpen ||
+      isArtifactModalOpen ||
+      isToolsDrawerOpen ||
+      isPlusMenuOpen ||
+      Boolean(scanningStage) ||
+      isSidebarOpen;
+    if (!hasOverlay) return undefined;
+
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (isClearConfirmOpen) {
+        setIsClearConfirmOpen(false);
+      } else if (isVoiceCommandsModalOpen) {
+        setIsVoiceCommandsModalOpen(false);
+      } else if (isArtifactModalOpen) {
+        setIsArtifactModalOpen(false);
+      } else if (isToolsDrawerOpen) {
+        setIsToolsDrawerOpen(false);
+      } else if (scanningStage) {
+        setScanningArtifact(null);
+        setScanResult(null);
+        setScanningStage(null);
+      } else if (isPlusMenuOpen) {
+        setIsPlusMenuOpen(false);
+      } else if (isSidebarOpen) {
+        setIsSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isClearConfirmOpen,
+    isVoiceCommandsModalOpen,
+    isArtifactModalOpen,
+    isToolsDrawerOpen,
+    isPlusMenuOpen,
+    scanningStage,
+    isSidebarOpen,
+  ]);
+
   return (
     <div className="flex flex-col h-[calc(100vh-7.5rem)] sm:h-[calc(100vh-8rem)] min-h-[550px] w-full rounded-2xl bg-bg/95 border border-border/80 shadow-2xl overflow-hidden relative font-sans text-text-primary">
 
@@ -1453,10 +1497,12 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
         {/* Left: Sidebar toggle, glowing avatar, title */}
         <div className="flex items-center gap-3 min-w-0">
           <button
+            type="button"
             onClick={() => setIsSidebarOpen(prev => !prev)}
             className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface border border-transparent hover:border-border transition-colors cursor-pointer shrink-0"
             title="Toggle recent conversations"
             aria-label="Toggle conversations sidebar"
+            aria-expanded={isSidebarOpen}
           >
             <FiSidebar size={18} />
           </button>
@@ -1499,9 +1545,11 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
           {/* Voice Commands Guide Button */}
           <button
+            type="button"
             onClick={() => setIsVoiceCommandsModalOpen(true)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-border bg-surface text-text-secondary hover:text-accent hover:border-accent/40 transition-colors cursor-pointer"
             title="View voice navigation commands"
+            aria-label="Voice Commands"
           >
             <FiCompass size={13} className="text-accent" />
             <span className="hidden md:inline">Voice Commands</span>
@@ -1509,6 +1557,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
           {/* Cybersecurity Tools Drawer Trigger */}
           <button
+            type="button"
             onClick={() => setIsToolsDrawerOpen(prev => !prev)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
               isToolsDrawerOpen 
@@ -1516,6 +1565,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 : 'bg-surface border-border text-text-secondary hover:text-text-primary hover:border-accent/40'
             }`}
             title="Browse Built-in Cybersecurity Tools"
+            aria-label="Cybersecurity Tools"
+            aria-expanded={isToolsDrawerOpen}
           >
             <FiShield size={13} className="text-accent" />
             <span className="hidden sm:inline">Sec Tools</span>
@@ -1607,18 +1658,22 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                     </div>
 
                     {!isEditing && (
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                         <button
+                          type="button"
                           onClick={(e) => handleStartRename(session, e)}
                           className="p-1 text-text-muted hover:text-accent rounded hover:bg-black/30"
                           title="Rename chat"
+                          aria-label={`Rename ${session.title}`}
                         >
                           <FiEdit2 size={11} />
                         </button>
                         <button
+                          type="button"
                           onClick={(e) => handleDeleteSession(session.id, e)}
                           className="p-1 text-text-muted hover:text-danger rounded hover:bg-black/30"
                           title="Delete chat"
+                          aria-label={`Delete ${session.title}`}
                         >
                           <FiTrash2 size={11} />
                         </button>
@@ -2167,6 +2222,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                   }`}
                   title="Attach file or screenshot"
                   aria-label="Add attachment"
+                  aria-expanded={isPlusMenuOpen}
                 >
                   <FiPlus size={18} />
                 </button>
@@ -2226,6 +2282,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
               <input
                 ref={imageInputRef}
                 type="file"
+                aria-label="Upload screenshot or image"
                 accept="image/png,image/jpeg,image/webp,image/jpg"
                 multiple
                 className="hidden"
@@ -2234,6 +2291,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
               <input
                 ref={fileInputRef}
                 type="file"
+                aria-label="Upload security document"
                 accept=".txt,.eml,.log,.json,.csv,.md,.pdf,text/*"
                 className="hidden"
                 onChange={handleFileSelect}
@@ -2242,6 +2300,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
               {/* Textarea Input */}
               <textarea
                 ref={textareaRef}
+                aria-label="Ask CyberShield AI Security Copilot"
                 rows={1}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
@@ -2301,8 +2360,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           6. CYBERSECURITY TOOLS DRAWER
       ========================================================================== */}
       {isToolsDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs animate-fade-in">
-          <div className="w-full max-w-md bg-bg-elevated border-l border-border h-full flex flex-col shadow-2xl animate-slide-left">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cybersecurity Tools & Playbooks"
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs animate-fade-in"
+          onClick={() => setIsToolsDrawerOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-bg-elevated border-l border-border h-full flex flex-col shadow-2xl animate-slide-left"
+            onClick={(e) => e.stopPropagation()}
+          >
             
             {/* Drawer Header */}
             <div className="p-4 border-b border-border flex items-center justify-between">
@@ -2311,6 +2379,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 <h3 className="text-sm font-bold text-text-primary tracking-tight">Cybersecurity Tools & Playbooks</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close tools drawer"
                 onClick={() => setIsToolsDrawerOpen(false)}
                 className="text-text-muted hover:text-text-primary p-1 rounded-lg hover:bg-surface cursor-pointer"
               >
@@ -2367,8 +2437,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           7. SAMPLE ARTIFACTS / PROGRESSIVE SCAN MODAL
       ========================================================================== */}
       {isArtifactModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="w-full max-w-xl bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sample Artifacts & Progressive Scanner"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in"
+          onClick={() => setIsArtifactModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2376,6 +2455,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 <h3 className="text-sm font-bold text-text-primary">Sample Artifacts & Progressive Scanner</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close artifacts modal"
                 onClick={() => setIsArtifactModalOpen(false)}
                 className="text-text-muted hover:text-text-primary p-1 rounded-lg hover:bg-surface cursor-pointer"
               >
@@ -2432,7 +2513,12 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           8. PROGRESSIVE SCANNING STAGE MODAL
       ========================================================================== */}
       {scanningStage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Progressive Forensic Scan"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="w-full max-w-lg bg-bg-elevated border border-accent/40 rounded-2xl shadow-2xl p-6 flex flex-col gap-5">
             
             <div className="flex items-center gap-3">
@@ -2532,8 +2618,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           9. VOICE COMMANDS REFERENCE MODAL
       ========================================================================== */}
       {isVoiceCommandsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="w-full max-w-lg bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Voice Commands Reference Guide"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in"
+          onClick={() => setIsVoiceCommandsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2541,6 +2636,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 <h3 className="text-sm font-bold text-text-primary">Voice Commands Reference Guide</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close voice commands guide"
                 onClick={() => setIsVoiceCommandsModalOpen(false)}
                 className="text-text-muted hover:text-text-primary p-1 rounded-lg hover:bg-surface cursor-pointer"
               >
@@ -2637,8 +2734,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           10. CLEAR ALL CONVERSATIONS CONFIRMATION MODAL
       ========================================================================== */}
       {isClearConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="w-full max-w-sm bg-bg-elevated border border-danger/40 rounded-2xl shadow-2xl p-5 space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Clear All Conversations Confirmation"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in"
+          onClick={() => setIsClearConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-bg-elevated border border-danger/40 rounded-2xl shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center gap-2.5 text-danger">
               <FiAlertOctagon size={20} />
               <h3 className="text-sm font-bold text-text-primary">Clear All Conversations?</h3>
