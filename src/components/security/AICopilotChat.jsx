@@ -1,13 +1,13 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { 
-  FiCpu, FiSend, FiRefreshCw, FiCopy, FiCheck, FiInfo, 
-  FiAlertTriangle, FiShield, FiFileText, FiLock, FiCornerDownRight, 
-  FiLayers, FiMail, FiGlobe, FiPaperclip, FiMic, FiMicOff, 
+  FiCpu, FiSend, FiRefreshCw, FiCopy, FiCheck, 
+  FiAlertTriangle, FiShield, FiFileText, FiCornerDownRight, 
+  FiLayers, FiMic, FiMicOff, 
   FiPlus, FiX, FiTrash2, FiEdit2, FiClock, FiChevronRight, 
   FiChevronDown, FiCheckCircle, FiActivity, FiPlay, FiUploadCloud, 
   FiMessageSquare, FiSidebar, FiAlertOctagon,
-  FiVolume2, FiVolumeX, FiCompass, FiHelpCircle, FiImage, FiFile,
+  FiVolume2, FiVolumeX, FiCompass, FiImage,
   FiArrowUp, FiSearch
 } from 'react-icons/fi';
 import Button from '../common/Button';
@@ -18,12 +18,18 @@ import {
 } from '../../services/aiCopilotService';
 import { 
   parseUserIntent, 
-  matchVoiceCommand, 
   VOICE_DESTINATIONS, 
   extractUrlFromText, 
   extractEmailAddress, 
   extractEmailContentFromPrompt 
 } from '../../services/voiceNavigationService';
+
+let messageIdSequence = 0;
+
+function createMessageId(prefix = '') {
+  messageIdSequence += 1;
+  return prefix ? `${prefix}-${Date.now()}-${messageIdSequence}` : `${Date.now()}-${messageIdSequence}`;
+}
 import { 
   setTransferredScreenshot, 
   setTransferredEmail, 
@@ -186,7 +192,7 @@ function FormattedMessage({ content }) {
   if (inCodeBlock && codeBuffer.length > 0) {
     const fullCode = codeBuffer.join('\n');
     elements.push(
-      <div key={`code-${blockKey++}`} className="my-3 p-4 rounded-xl bg-black/80 border border-border/80 font-mono text-xs sm:text-sm text-accent overflow-x-auto shadow-inner">
+      <div key={`code-${blockKey}`} className="my-3 p-4 rounded-xl bg-black/80 border border-border/80 font-mono text-xs sm:text-sm text-accent overflow-x-auto shadow-inner">
         <pre className="whitespace-pre">{fullCode}</pre>
       </div>
     );
@@ -270,8 +276,8 @@ export default function AICopilotChat() {
     try {
       const saved = localStorage.getItem(COPILOT_ACTIVE_SESSION_KEY);
       if (saved) return saved;
-    } catch (e) {
-      // ignore
+    } catch {
+      // Fallback to default session when storage access is restricted
     }
     return 'session-default';
   });
@@ -388,7 +394,9 @@ export default function AICopilotChat() {
       if (speechRecognitionRef.current) {
         try {
           speechRecognitionRef.current.abort();
-        } catch {}
+        } catch (err) {
+          console.debug('Speech recognition cleanup error:', err);
+        }
       }
     };
   }, []);
@@ -399,7 +407,7 @@ export default function AICopilotChat() {
   }, [messages, isThinking, scanningStage]);
 
   // Helper to update active session messages
-  const updateActiveSessionMessages = (updater) => {
+  const updateActiveSessionMessages = useCallback((updater) => {
     setSessions(prev => prev.map(s => {
       if (s.id === activeSession.id) {
         const nextMessages = typeof updater === 'function' ? updater(s.messages) : updater;
@@ -407,79 +415,109 @@ export default function AICopilotChat() {
       }
       return s;
     }));
-  };
+  }, [activeSession.id]);
+
+  // Helper to speak utterance cleanly
+  const speakUtterance = useCallback((msgId, textToSpeak) => {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(textToSpeak);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      utterance.lang = 'en-US';
+
+      utterance.onend = () => {
+        setSpeakingMessageId(null);
+      };
+
+      utterance.onerror = () => {
+        setSpeakingMessageId(null);
+      };
+
+      setSpeakingMessageId(msgId);
+      window.speechSynthesis.speak(utterance);
+    } catch (err) {
+      console.warn('Speech synthesis error:', err);
+      setSpeakingMessageId(null);
+    }
+  }, []);
 
   // --- Threat Intelligence Ingestion & Context Handling ---
   useEffect(() => {
-    const incomingThreat = consumeTransferredThreat() || location.state?.threatRecord;
-    const isFromThreatIntel = location.state?.fromThreatIntel;
+    const timerId = setTimeout(() => {
+      const incomingThreat = consumeTransferredThreat() || location.state?.threatRecord;
+      const isFromThreatIntel = location.state?.fromThreatIntel;
 
-    if (incomingThreat) {
-      if (incomingThreat.indicator || incomingThreat.id) {
-        setActiveThreatContext(incomingThreat);
-        setThreatHandoffNotice(null);
+      if (incomingThreat) {
+        if (incomingThreat.indicator || incomingThreat.id) {
+          setActiveThreatContext(incomingThreat);
+          setThreatHandoffNotice(null);
 
-        // Generate the initial structured threat explanation
-        const explanation = aiCopilotService.generateThreatRecordExplanation(incomingThreat);
+          // Generate the initial structured threat explanation
+          const explanation = aiCopilotService.generateThreatRecordExplanation(incomingThreat);
 
-        const investigationMsg = {
-          id: `threat-intel-${Date.now()}`,
-          sender: 'copilot',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          category: 'THREAT_INTEL_INVESTIGATION',
-          isDemo: true,
-          text: explanation.text,
-          analysisContext: {
-            type: 'threat_intel',
-            threat: incomingThreat
-          },
-          followUps: explanation.followUps || [
-            'Explain this threat in simple words.',
-            'Why is this classified as high risk?',
-            'What evidence is available?',
-            'What should I do next?',
-            'Summarize this threat for my project report.'
-          ]
-        };
+          const investigationMsg = {
+            id: createMessageId('threat-intel'),
+            sender: 'copilot',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            category: 'THREAT_INTEL_INVESTIGATION',
+            isDemo: true,
+            text: explanation.text,
+            analysisContext: {
+              type: 'threat_intel',
+              threat: incomingThreat
+            },
+            followUps: explanation.followUps || [
+              'Explain this threat in simple words.',
+              'Why is this classified as high risk?',
+              'What evidence is available?',
+              'What should I do next?',
+              'Summarize this threat for my project report.'
+            ]
+          };
 
-        // If current session only has the default welcome message, replace it; otherwise append
-        updateActiveSessionMessages(prev => {
-          if (prev.length <= 1 && prev[0]?.id === 'welcome-init') {
-            return [investigationMsg];
+          // If current session only has the default welcome message, replace it; otherwise append
+          updateActiveSessionMessages(prev => {
+            if (prev.length <= 1 && prev[0]?.id === 'welcome-init') {
+              return [investigationMsg];
+            }
+            return [...prev, investigationMsg];
+          });
+
+          // Set session title to reflect this investigation
+          const shortHost = incomingThreat.evidence?.host || incomingThreat.indicator || 'Threat Intel';
+          const sessionTitle = `Threat: ${shortHost.length > 20 ? shortHost.slice(0, 18) + '...' : shortHost}`;
+          setSessions(prev => prev.map(s => s.id === activeSession.id ? { ...s, title: sessionTitle } : s));
+
+          // If unmuted, speak concise summary
+          if (!isAudioMuted && 'speechSynthesis' in window) {
+            const spoken = aiCopilotService.getSpokenSummary(explanation.text);
+            if (spoken) speakUtterance(investigationMsg.id, spoken);
           }
-          return [...prev, investigationMsg];
-        });
-
-        // Set session title to reflect this investigation
-        const shortHost = incomingThreat.evidence?.host || incomingThreat.indicator || 'Threat Intel';
-        const sessionTitle = `Threat: ${shortHost.length > 20 ? shortHost.slice(0, 18) + '...' : shortHost}`;
-        setSessions(prev => prev.map(s => s.id === activeSession.id ? { ...s, title: sessionTitle } : s));
-
-        // If unmuted, speak concise summary
-        if (!isAudioMuted && 'speechSynthesis' in window) {
-          const spoken = aiCopilotService.getSpokenSummary(explanation.text);
-          if (spoken) speakUtterance(investigationMsg.id, spoken);
+        } else {
+          setThreatHandoffNotice({
+            type: 'error',
+            message: 'A threat handoff was initiated, but the record was missing indicator telemetry.'
+          });
         }
-      } else {
+      } else if (isFromThreatIntel) {
+        // Honest error as required by Requirement 3
         setThreatHandoffNotice({
           type: 'error',
-          message: 'A threat handoff was initiated, but the record was missing indicator telemetry.'
+          message: 'Navigation from Threat Intelligence succeeded, but no threat record could be transferred. Please return to Threat Intelligence and click Inspect on an indicator to investigate.'
         });
       }
-    } else if (isFromThreatIntel) {
-      // Honest error as required by Requirement 3
-      setThreatHandoffNotice({
-        type: 'error',
-        message: 'Navigation from Threat Intelligence succeeded, but no threat record could be transferred. Please return to Threat Intelligence and click Inspect on an indicator to investigate.'
-      });
-    }
-  }, [location.state]);
+    }, 0);
+
+    return () => clearTimeout(timerId);
+  }, [location.state, activeSession.id, isAudioMuted, speakUtterance, updateActiveSessionMessages]);
 
   const handleClearActiveThreat = () => {
     setActiveThreatContext(null);
     setThreatHandoffNotice(null);
     const clearMsg = {
-      id: `clear-${Date.now()}`,
+      id: createMessageId('clear'),
       sender: 'copilot',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       category: 'SYSTEM',
@@ -496,7 +534,7 @@ export default function AICopilotChat() {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setSpeakingMessageId(null);
 
-    const newId = `session-${Date.now()}`;
+    const newId = createMessageId('session');
     const newSession = {
       id: newId,
       title: `Security Chat ${sessions.length + 1}`,
@@ -779,7 +817,9 @@ export default function AICopilotChat() {
     if (speechRecognitionRef.current) {
       try {
         speechRecognitionRef.current.abort();
-      } catch {}
+      } catch (err) {
+        console.debug('Speech recognition abort skipped:', err);
+      }
     }
 
     isListeningIntentActiveRef.current = true;
@@ -882,7 +922,9 @@ export default function AICopilotChat() {
     if (speechRecognitionRef.current) {
       try {
         speechRecognitionRef.current.stop();
-      } catch {}
+      } catch (err) {
+        console.debug('Speech recognition stop skipped:', err);
+      }
     }
     setIsListening(false);
     setInterimTranscript('');
@@ -930,39 +972,15 @@ export default function AICopilotChat() {
       const next = !prev;
       try {
         localStorage.setItem('cybershield_audio_muted', next.toString());
-      } catch {}
+      } catch (err) {
+        console.debug('Unable to persist audio mute setting:', err);
+      }
       if (next && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         setSpeakingMessageId(null);
       }
       return next;
     });
-  };
-
-  // Helper to speak utterance cleanly
-  const speakUtterance = (msgId, textToSpeak) => {
-    if (!('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(textToSpeak);
-      utterance.rate = 1.0;
-      utterance.pitch = 1.0;
-      utterance.lang = 'en-US';
-
-      utterance.onend = () => {
-        setSpeakingMessageId(null);
-      };
-
-      utterance.onerror = () => {
-        setSpeakingMessageId(null);
-      };
-
-      setSpeakingMessageId(msgId);
-      window.speechSynthesis.speak(utterance);
-    } catch (err) {
-      console.warn('Speech synthesis error:', err);
-      setSpeakingMessageId(null);
-    }
   };
 
   // --- Text-to-Speech (TTS) ---
@@ -1031,7 +1049,7 @@ ${scanResult.evidence.map(e => `- \`${e}\``).join('\n')}
 ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
     const assistantMessage = {
-      id: Date.now().toString(),
+      id: createMessageId(),
       sender: 'copilot',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       category: 'SCAN_REPORT',
@@ -1088,7 +1106,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     if (intent.type === 'HANDOFF_ACTION') {
       if (intent.status === 'SUCCESS') {
         const userMsg = {
-          id: Date.now().toString(),
+          id: createMessageId(),
           sender: 'user',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: trimmed,
@@ -1109,7 +1127,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
         };
 
         const assistantMsg = {
-          id: (Date.now() + 1).toString(),
+          id: createMessageId(),
           sender: 'copilot',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: `✅ **Handoff Executed:** ${intent.feedback}\n\nNavigating to **[${intent.destination.label}](${intent.destination.path})**...`,
@@ -1158,13 +1176,13 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
         return;
       } else if (intent.status === 'MISSING_CONTENT') {
         const userMsg = {
-          id: Date.now().toString(),
+          id: createMessageId(),
           sender: 'user',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: trimmed
         };
         const assistantMsg = {
-          id: (Date.now() + 1).toString(),
+          id: createMessageId(),
           sender: 'copilot',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: `⚠️ **Action Required:** ${intent.feedback}`
@@ -1178,13 +1196,13 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     // 2. DIRECT NAVIGATION
     if (intent.type === 'NAVIGATE') {
       const userMsg = {
-        id: Date.now().toString(),
+        id: createMessageId(),
         sender: 'user',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: trimmed
       };
       const assistantMsg = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: `🚀 **Navigating:** ${intent.feedback}\n\nOpening **[${intent.destination.label}](${intent.destination.path})**...`
@@ -1263,13 +1281,13 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     // 4. AMBIGUOUS REQUEST
     if (intent.type === 'AMBIGUOUS') {
       const userMsg = {
-        id: Date.now().toString(),
+        id: createMessageId(),
         sender: 'user',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: trimmed
       };
       const assistantMsg = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: `🤔 **Clarification Needed:**\n\n${intent.feedback}`
@@ -1300,7 +1318,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
     // Build user message attachment metadata
     const userMessage = {
-      id: Date.now().toString(),
+      id: createMessageId(),
       sender: 'user',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       text: trimmed,
@@ -1358,7 +1376,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
       );
 
       const assistantMessage = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: response.timestamp,
         category: response.category,
@@ -1380,7 +1398,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     } catch (err) {
       console.error('Copilot send error:', err);
       const errorMessage = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isError: true,

@@ -21,8 +21,7 @@ import Tesseract from 'tesseract.js';
 import { 
   analyzePhishingHeuristics, 
   getRiskLevel, 
-  extractUrls, 
-  HEURISTIC_RULES 
+  extractUrls 
 } from '../utils/phishingHeuristics.js';
 
 // Local Storage Keys for Chat Sessions
@@ -298,7 +297,7 @@ export const aiCopilotService = {
 
     const parts = [];
     if (verdict) {
-      parts.push(verdict.replace(/^[🚨⚠️🚩✅\s]+/, '').trim());
+      parts.push(verdict.replace(/^(?:🚨|⚠️|⚠|🚩|✅|\s)+/u, '').trim());
     }
     if (explanation) {
       const firstSentence = explanation.split(/(?<=[.?!])\s+/)[0];
