@@ -83,7 +83,7 @@ export default function VisualPhishingLab() {
     if (!file || isAnalyzing) return;
 
     setIsAnalyzing(true);
-    setOcrProgress('Initializing OCR engine...');
+    setOcrProgress('Verifying and preprocessing screenshot...');
     setError(null);
 
     try {
@@ -102,11 +102,14 @@ export default function VisualPhishingLab() {
       setOcrProgress('Analysis Complete');
     } catch (err) {
       console.error("Analysis failed:", err);
-      setError(err.message || "Failed to analyze screenshot. OCR engine encountered an error.");
+      const errorMessage = err.message || "Failed to analyze screenshot. OCR engine encountered an error.";
+      setError(errorMessage);
+      const failedResult = visualPhishingService.createFailedResult(file, errorMessage);
+      setAnalysisResult(failedResult);
       addTimelineEvent({
         id: `err-${Date.now()}`,
         time: new Date().toLocaleTimeString(),
-        msg: `Error: ${err.message || 'Analysis failed'}`,
+        msg: `Error: ${errorMessage}`,
         type: 'error'
       });
     } finally {
@@ -144,8 +147,8 @@ export default function VisualPhishingLab() {
   useEffect(() => {
     const handoffFile = consumeTransferredScreenshot() || location.state?.transferredFile;
     if (handoffFile && (handoffFile instanceof File || handoffFile instanceof Blob)) {
-      setCopilotHandoffReceived(true);
       const timer = setTimeout(() => {
+        setCopilotHandoffReceived(true);
         handleFileSelected(handoffFile);
         if (location.state?.transferredFile) {
           navigate(location.pathname, { replace: true, state: {} });
@@ -310,13 +313,25 @@ export default function VisualPhishingLab() {
                     </div>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className={`w-1.5 h-1.5 rounded-full ${
-                        isAnalyzing ? 'bg-warning animate-ping' : analysisResult ? (analysisResult.isInsufficientEvidence ? 'bg-warning' : 'bg-success') : 'bg-accent animate-pulse'
+                        isAnalyzing 
+                          ? 'bg-warning animate-ping' 
+                          : analysisResult 
+                            ? (analysisResult.status === 'OCR_FAILED' 
+                                ? 'bg-danger' 
+                                : analysisResult.isInsufficientEvidence 
+                                  ? 'bg-warning' 
+                                  : 'bg-success') 
+                            : 'bg-accent animate-pulse'
                       }`} />
                       <span className="text-xs font-mono text-text-muted uppercase tracking-wider">
                         {isAnalyzing 
                           ? (ocrProgress || 'Analyzing Screenshot...') 
                           : analysisResult 
-                            ? (analysisResult.isInsufficientEvidence ? 'Assessment Inconclusive (Insufficient Text)' : 'Heuristic Analysis Complete') 
+                            ? (analysisResult.status === 'OCR_FAILED'
+                                ? 'OCR Extraction Error'
+                                : analysisResult.isInsufficientEvidence 
+                                  ? 'Assessment Inconclusive (Insufficient Text)' 
+                                  : 'Heuristic Analysis Complete') 
                             : 'Image Loaded'}
                       </span>
                     </div>
@@ -370,6 +385,7 @@ export default function VisualPhishingLab() {
                         el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                       }
                     }} 
+                    onRetry={() => runAnalysis()}
                   />
                 ) : isAnalyzing ? (
                   <div className="p-8 rounded-xl bg-bg-elevated/70 border border-border flex flex-col items-center justify-center text-center gap-3 min-h-[380px]">
@@ -528,6 +544,10 @@ export default function VisualPhishingLab() {
                           ) : isAnalyzing ? (
                             <div className="py-8 text-center text-text-muted font-mono animate-pulse">
                               Extracting text tokens from screenshot...
+                            </div>
+                          ) : analysisResult?.status === 'OCR_FAILED' ? (
+                            <div className="py-8 text-center text-danger font-mono">
+                              OCR extraction error: {analysisResult.error || 'Failed to process screenshot.'}
                             </div>
                           ) : (
                             <div className="py-8 text-center text-text-muted font-mono">

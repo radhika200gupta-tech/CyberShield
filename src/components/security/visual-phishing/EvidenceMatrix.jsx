@@ -29,9 +29,27 @@ export default function EvidenceMatrix({ result }) {
       </div>
       
       <div className="p-4 flex flex-col gap-2">
-        <p className="text-xs text-text-secondary leading-relaxed mb-2">
-          Transparent evaluation of deterministic text patterns checked against the extracted screenshot content:
-        </p>
+        {result.isInsufficientEvidence ? (
+          <div className="mb-2 p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-text-secondary leading-relaxed flex items-start gap-2.5">
+            <FiAlertTriangle className="text-warning shrink-0 mt-0.5" size={15} />
+            <div>
+              <strong className="text-warning block font-semibold mb-0.5">Inconclusive Evaluation Warning</strong>
+              Fewer than 3 readable words were extracted from this screenshot. "NOT FOUND" verdicts below reflect a lack of extractable text evidence, NOT confirmed safety.
+            </div>
+          </div>
+        ) : detectedCount === 0 ? (
+          <div className="mb-2 p-3 rounded-lg bg-success/10 border border-success/30 text-xs text-text-secondary leading-relaxed flex items-start gap-2.5">
+            <span className="text-success font-bold mt-0.5">✓</span>
+            <div>
+              <strong className="text-success block font-semibold mb-0.5">Clean Heuristic Evaluation</strong>
+              All 7 transparent rules were checked against the extracted text. No social engineering, credential harvesting, or deceptive cues were identified.
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-text-secondary leading-relaxed mb-2">
+            Transparent evaluation of deterministic text patterns checked against the extracted screenshot content:
+          </p>
+        )}
 
         <div className="flex flex-col divide-y divide-border/40">
           {result.allRulesEvaluated.map((rule) => {

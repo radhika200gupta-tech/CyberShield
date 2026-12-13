@@ -84,6 +84,41 @@ export const HEURISTIC_RULES = [
 const RULE_MAP = Object.fromEntries(HEURISTIC_RULES.map(rule => [rule.id, rule]));
 
 /**
+ * Extract words with bounding box coordinates from Tesseract v7 blocks hierarchy
+ * Normalizes coordinates according to any scaling factor applied during preprocessing.
+ */
+export function extractWordsFromBlocks(blocks, scaleFactor = 1) {
+  const words = [];
+  if (!blocks || !Array.isArray(blocks)) return words;
+
+  for (const block of blocks) {
+    for (const paragraph of block.paragraphs || []) {
+      for (const line of paragraph.lines || []) {
+        for (const word of line.words || []) {
+          const rawText = (word.text || '').trim();
+          if (!rawText) continue;
+
+          const bbox = word.bbox ? {
+            x0: Math.round(word.bbox.x0 / scaleFactor),
+            y0: Math.round(word.bbox.y0 / scaleFactor),
+            x1: Math.round(word.bbox.x1 / scaleFactor),
+            y1: Math.round(word.bbox.y1 / scaleFactor)
+          } : null;
+
+          words.push({
+            text: rawText,
+            confidence: Math.round(word.confidence || 0),
+            bbox
+          });
+        }
+      }
+    }
+  }
+
+  return words;
+}
+
+/**
  * Extract web hyperlinks and domain strings from text
  */
 export function extractUrls(text) {
@@ -117,19 +152,47 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
 
   if (typeof ocrInput === 'string') {
     rawText = ocrInput;
-    words = optWords || [];
-  } else if (ocrInput?.data?.text) {
-    rawText = ocrInput.data.text;
-    words = ocrInput.data.words || [];
+    words = (optWords && optWords.length > 0) ? optWords : [];
+  } else if (ocrInput?.data) {
+    rawText = ocrInput.data.text || '';
+    if (optWords && optWords.length > 0) {
+      words = optWords;
+    } else if (ocrInput.data.words && ocrInput.data.words.length > 0) {
+      words = ocrInput.data.words;
+    } else if (ocrInput.data.blocks && ocrInput.data.blocks.length > 0) {
+      words = extractWordsFromBlocks(ocrInput.data.blocks);
+    }
   } else if (ocrInput?.text) {
     rawText = ocrInput.text;
-    words = ocrInput.words || [];
+    if (optWords && optWords.length > 0) {
+      words = optWords;
+    } else if (ocrInput.words && ocrInput.words.length > 0) {
+      words = ocrInput.words;
+    } else if (ocrInput.blocks && ocrInput.blocks.length > 0) {
+      words = extractWordsFromBlocks(ocrInput.blocks);
+    }
   }
 
-  // Handle empty or whitespace-only input
+  // Tokenize rawText if words array is empty but rawText exists
+  if (words.length === 0 && rawText && rawText.trim()) {
+    const tokens = rawText.trim().split(/\s+/).filter(Boolean);
+    words = tokens.map(t => ({ text: t, bbox: null, confidence: 0 }));
+  }
+
+  const rawWordsCount = rawText ? rawText.trim().split(/\s+/).filter(Boolean).length : 0;
+  const wordsCount = words.length > 0 ? words.length : rawWordsCount;
+
+  // Step 2: Handle completely empty or whitespace-only input
   if (!rawText || !rawText.trim()) {
+    const status = 'INSUFFICIENT_EVIDENCE';
+    const risk = getRiskLevel(0, true, status);
     return {
+      status,
       score: 0,
+      displayScore: 'N/A',
+      isInsufficientEvidence: true,
+      risk,
+      wordsCount: 0,
       indicators: [],
       matchingWords: [],
       detectedUrls: [],
@@ -139,6 +202,8 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
       credentialCount: 0,
       urlCount: 0,
       impersonationCount: 0,
+      financialCount: 0,
+      accountPressureCount: 0,
       allRulesEvaluated: HEURISTIC_RULES.map(rule => ({
         ...rule,
         detected: false,
@@ -167,8 +232,10 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
   let credentialCount = 0;
   let urlCount = 0;
   let impersonationCount = 0;
+  let financialCount = 0;
+  let accountPressureCount = 0;
 
-  // Step 2: Evaluate each heuristic rule in a readable loop
+  // Step 3: Evaluate each heuristic rule
   for (const rule of HEURISTIC_RULES) {
     let isDetected = false;
     let matchedText = null;
@@ -200,6 +267,8 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
         if (rule.id === 'URGENCY') urgencyCount++;
         if (rule.id === 'CREDENTIALS' || rule.id === 'OTP_REQUEST') credentialCount++;
         if (rule.id === 'IMPERSONATION') impersonationCount++;
+        if (rule.id === 'FINANCIAL_LURE') financialCount++;
+        if (rule.id === 'ACCOUNT_PRESSURE') accountPressureCount++;
       }
     }
 
@@ -232,14 +301,27 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
     }
   }
 
-  // Step 3: Compounding risk calculation
+  // Step 4: Compounding risk calculation
   // Real phishing attempts often combine multiple deception tactics (e.g. Urgency + Credentials)
   let compoundingBonus = 0;
   if (indicators.length >= 2) compoundingBonus += 10;
   if (indicators.length >= 4) compoundingBonus += 10;
 
   const rawScore = baseScore + compoundingBonus;
-  const finalScore = Math.min(rawScore, 100);
+  const finalCalculatedScore = Math.min(rawScore, 100);
+
+  // Step 5: Classify Assessment State: ANALYZED vs INSUFFICIENT_EVIDENCE
+  // An assessment is ANALYZED if:
+  // 1) Any heuristic indicator was triggered (suspicious cues present regardless of length), OR
+  // 2) At least 3 words AND at least 8 characters of readable text were extracted.
+  // Otherwise, if 0 indicators and fewer than 3 readable words, it is genuinely INSUFFICIENT_EVIDENCE.
+  const hasIndicators = indicators.length > 0;
+  const hasSufficientEvidence = hasIndicators || (wordsCount >= 3 && rawText.trim().length >= 8);
+  const isInsufficientEvidence = !hasSufficientEvidence;
+  const status = isInsufficientEvidence ? 'INSUFFICIENT_EVIDENCE' : 'ANALYZED';
+  const score = isInsufficientEvidence ? 0 : finalCalculatedScore;
+  const displayScore = isInsufficientEvidence ? 'N/A' : finalCalculatedScore;
+  const risk = getRiskLevel(score, isInsufficientEvidence, status);
 
   const scoringBreakdown = {
     detectedRules: indicators.map(ind => ({
@@ -251,11 +333,11 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
     baseScore,
     compoundingBonus,
     rawScore,
-    finalScore,
+    finalScore: score,
     isCapped: rawScore > 100
   };
 
-  // Step 4: Map detected keywords to OCR word bounding boxes (for the visual highlight overlay)
+  // Step 6: Map detected keywords to OCR word bounding boxes (for visual highlight overlays)
   const matchingWords = [];
   for (const wordObj of words) {
     const rawWord = wordObj.text?.trim() || '';
@@ -297,16 +379,23 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
   }
 
   return {
-    score: finalScore,
+    status,
+    score,
+    displayScore,
+    isInsufficientEvidence,
+    risk,
     indicators,
     matchingWords,
     detectedUrls,
+    wordsCount,
     textSignals: indicators.length,
     urlSignals: urlCount,
     urgencyCount,
     credentialCount,
     urlCount,
     impersonationCount,
+    financialCount,
+    accountPressureCount,
     allRulesEvaluated,
     scoringBreakdown
   };
@@ -315,9 +404,23 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
 /**
  * Map numerical threat score to transparent qualitative risk tiers
  */
-export function getRiskLevel(score, isInsufficientEvidence = false) {
-  // Case A: OCR could not read enough text to make a reliable determination
-  if (isInsufficientEvidence) {
+export function getRiskLevel(score, isInsufficientEvidence = false, status = null) {
+  // Case A: OCR failure / Error state
+  if (status === 'OCR_FAILED') {
+    return {
+      level: 'ERROR',
+      label: 'OCR FAILED',
+      color: 'text-danger',
+      border: 'border-danger/40',
+      bg: 'bg-danger/10',
+      badgeBg: 'bg-danger/20 border-danger/40',
+      summary: 'OCR extraction encountered an unrecoverable error while analyzing the image. Please retry or upload a clearer screenshot.',
+      isError: true
+    };
+  }
+
+  // Case B: Inconclusive / Insufficient evidence (fewer than 3 readable words extracted)
+  if (isInsufficientEvidence || status === 'INSUFFICIENT_EVIDENCE') {
     return {
       level: 'INCONCLUSIVE',
       label: 'INSUFFICIENT EVIDENCE',
@@ -330,8 +433,8 @@ export function getRiskLevel(score, isInsufficientEvidence = false) {
     };
   }
 
-  // Case B: Low Risk (score < 25)
-  if (score < 25) {
+  // Case C: Clean / Zero Indicators (score 0)
+  if (score === 0) {
     return {
       level: 'LOW',
       label: 'LOW RISK',
@@ -343,7 +446,20 @@ export function getRiskLevel(score, isInsufficientEvidence = false) {
     };
   }
 
-  // Case C: Moderate Risk (score 25-54)
+  // Case D: Low Risk (score 1-24, e.g. single indicator like Score 20)
+  if (score < 25) {
+    return {
+      level: 'LOW',
+      label: 'LOW RISK',
+      color: 'text-warning',
+      border: 'border-warning/30',
+      bg: 'bg-warning/5',
+      badgeBg: 'bg-warning/10 border-warning/30',
+      summary: 'Isolated low-severity signal detected (e.g. artificial time urgency or account reminder). Exercise caution and verify independently.'
+    };
+  }
+
+  // Case D: Moderate Risk (score 25-54)
   if (score < 55) {
     return {
       level: 'MODERATE',
@@ -356,7 +472,7 @@ export function getRiskLevel(score, isInsufficientEvidence = false) {
     };
   }
 
-  // Case D: High Risk (score 55-74)
+  // Case E: High Risk (score 55-74)
   if (score < 75) {
     return {
       level: 'HIGH',
@@ -369,7 +485,7 @@ export function getRiskLevel(score, isInsufficientEvidence = false) {
     };
   }
 
-  // Case E: Critical Risk (score 75-100)
+  // Case F: Critical Risk (score 75-100)
   return {
     level: 'CRITICAL',
     label: 'CRITICAL RISK',

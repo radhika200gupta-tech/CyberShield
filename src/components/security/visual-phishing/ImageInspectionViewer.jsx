@@ -198,6 +198,7 @@ export default function ImageInspectionViewer({
             {showOverlay && !isAnalyzing && matchingWords.length > 0 && imgDims.naturalWidth > 0 && (
               <div className="absolute inset-0 pointer-events-none">
                 {matchingWords.map((mw, i) => {
+                  if (!mw.bbox || typeof mw.bbox.x0 !== 'number') return null;
                   const left = Math.max(0, mw.bbox.x0 * scaleX);
                   const top = Math.max(0, mw.bbox.y0 * scaleY);
                   const width = Math.max(20, (mw.bbox.x1 - mw.bbox.x0) * scaleX);
