@@ -1,29 +1,37 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useLocation, useNavigate, Link, Navigate } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { motion } from 'framer-motion';
+import { useLocation, Navigate } from 'react-router-dom';
 import { ROUTES } from '../../constants/routes';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
-import { 
-  FiCpu, FiShield, FiTarget, FiLayers, FiTerminal, FiActivity, FiLock, FiInfo, FiMap, FiGlobe, 
-  FiAlertTriangle, FiList, FiServer, FiMaximize2, FiX, FiFilter, FiCamera, FiVideo, FiCheckCircle, 
-  FiEye, FiEyeOff, FiAlertCircle, FiClock, FiSettings, FiPlay, FiRefreshCw, FiChevronRight, FiBarChart2, FiArrowRight,
-  FiCopy, FiCheck, FiDatabase, FiExternalLink, FiSearch, FiWifi, FiWifiOff, FiAlertOctagon, FiZap
+import {
+  FiCpu, FiShield, FiTarget, FiLayers, FiTerminal, FiActivity, FiMap, FiGlobe,
+  FiCamera, FiEyeOff, FiAlertCircle
 } from 'react-icons/fi';
 import Card from '../../components/common/Card';
-import Button from '../../components/common/Button';
+import Loader from '../../components/common/Loader';
 import WindowControls from '../../components/common/WindowControls';
-import { WORLD_MAP_PATH } from '../../components/common/WorldMapData';
-import WebcamSecurityLabPreview from './WebcamSecurityLabPreview';
-import AICopilotChat from '../../components/security/AICopilotChat';
-import ThreatIntelligenceDashboard from '../../components/security/threat-intel/ThreatIntelligenceDashboard';
-import { fetchThreatIntelligenceFeed } from '../../services/threatIntelService';
-import { setTransferredThreat } from '../../services/imageHandoffService';
 
-function AICopilotPreview() {
-  return <AICopilotChat />;
+const WebcamSecurityLabPreview = lazy(() => import('./WebcamSecurityLabPreview'));
+const AICopilotChat = lazy(() => import('../../components/security/AICopilotChat'));
+const ThreatIntelligenceDashboard = lazy(() =>
+  import('../../components/security/threat-intel/ThreatIntelligenceDashboard')
+);
+const LiveThreatMap = lazy(() => import('../../components/security/threat-map/LiveThreatMap'));
+
+function PanelSuspenseFallback({ label }) {
+  return (
+    <div className="min-h-[320px] flex items-center justify-center p-8 bg-surface/40">
+      <Loader size="md" label={label} />
+    </div>
+  );
 }
 
-import LiveThreatMap from '../../components/security/threat-map/LiveThreatMap';
+function AICopilotPreview() {
+  return (
+    <Suspense fallback={<PanelSuspenseFallback label="Loading AI Security Copilot..." />}>
+      <AICopilotChat />
+    </Suspense>
+  );
+}
 
 // ============================================================================
 // REVERSIBLE FEATURE CONFIGURATION
@@ -35,7 +43,11 @@ export const ENABLE_THREAT_MAP = false;
 
 export function LiveThreatMapPreview({ isCompact = false }) {
   if (!ENABLE_THREAT_MAP) return null;
-  return <LiveThreatMap isCompact={isCompact} />;
+  return (
+    <Suspense fallback={<PanelSuspenseFallback label="Loading Live Threat Map..." />}>
+      <LiveThreatMap isCompact={isCompact} />
+    </Suspense>
+  );
 }
 
 
@@ -52,7 +64,9 @@ export default function ComingSoonFeature(props) {
     }
     return (
       <div className="w-full min-w-0 animate-fade-in pb-8">
-        <ThreatIntelligenceDashboard />
+        <Suspense fallback={<PanelSuspenseFallback label="Loading Threat Intelligence Dashboard..." />}>
+          <ThreatIntelligenceDashboard />
+        </Suspense>
       </div>
     );
   }
@@ -60,7 +74,9 @@ export default function ComingSoonFeature(props) {
   if (isCopilot) {
     return (
       <div className="w-full h-full min-w-0 flex-1 flex flex-col animate-fade-in">
-        <AICopilotChat />
+        <Suspense fallback={<PanelSuspenseFallback label="Loading AI Security Copilot..." />}>
+          <AICopilotChat />
+        </Suspense>
       </div>
     );
   }
@@ -100,7 +116,11 @@ export default function ComingSoonFeature(props) {
     { icon: FiLayers, title: "Deep Integration", description: "Seamlessly connects with existing security information management." }
   ])));
   
-  const previewContent = isWebcamLab ? <WebcamSecurityLabPreview /> : (isThreatMap ? <LiveThreatMapPreview /> : (isCopilot ? <AICopilotPreview /> : (props.previewContent || null)));
+  const previewContent = isWebcamLab ? (
+    <Suspense fallback={<PanelSuspenseFallback label="Loading Webcam Security Lab Preview..." />}>
+      <WebcamSecurityLabPreview />
+    </Suspense>
+  ) : (isThreatMap ? <LiveThreatMapPreview /> : (isCopilot ? <AICopilotPreview /> : (props.previewContent || null)));
 
   return (
     <div className="space-y-12 animate-fade-in pb-12 max-w-5xl mx-auto relative w-full min-w-0">
