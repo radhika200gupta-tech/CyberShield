@@ -24,11 +24,15 @@ export default function EmailAccountDiscovery() {
 
   const isMountedRef = useRef(true);
   const handledAutoQueryRef = useRef(null);
+  const activeControllerRef = useRef(null);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (activeControllerRef.current) {
+        activeControllerRef.current.abort();
+      }
     };
   }, []);
 
@@ -43,19 +47,31 @@ export default function EmailAccountDiscovery() {
       }
     }
 
+    if (activeControllerRef.current) {
+      activeControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
     setLastQuery({ email: trimmed, options });
     setIsAnalyzing(true);
     setError(null);
 
     try {
-      const result = await discoverEmailFootprint(trimmed, options);
-      if (!isMountedRef.current) return;
+      const result = await discoverEmailFootprint(trimmed, {
+        ...options,
+        signal: controller.signal,
+      });
+      if (!isMountedRef.current || controller.signal.aborted) return;
       setDiscoveryData(result);
       setServiceFilter('ALL');
     } catch (err) {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || err?.name === 'AbortError') return;
       setError(err.message || 'An error occurred during discovery lookup.');
     } finally {
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
+      }
       if (isMountedRef.current) {
         setIsAnalyzing(false);
       }

@@ -219,22 +219,48 @@ export async function checkGravatarAvatar(email) {
  * - 404 Not Found -> NO_MATCH (No Match Reported)
  * - Network/CORS failure -> UNAVAILABLE
  */
-export async function checkOpenPgpKey(email) {
+function createLinkedAbortController(externalSignal, timeoutMs = 3500) {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timeoutId);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+  };
+}
+
+export async function checkOpenPgpKey(email, options = {}) {
   const cleanEmail = email.trim().toLowerCase();
   const searchUrl = `https://keys.openpgp.org/search?q=${encodeURIComponent(cleanEmail)}`;
+  const { signal, cleanup } = createLinkedAbortController(options.signal, 3500);
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
     const url = `https://keys.openpgp.org/vks/v1/by-email/${encodeURIComponent(cleanEmail)}`;
     const response = await fetch(url, {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
-      signal: controller.signal
+      signal
     });
-
-    clearTimeout(timeoutId);
 
     if (response.status === 200) {
       return {
@@ -264,7 +290,10 @@ export async function checkOpenPgpKey(email) {
         limitations: 'Anomalous registry response code.'
       };
     }
-  } catch {
+  } catch (err) {
+    if (options.signal?.aborted) {
+      throw err;
+    }
     // Network or CORS limitation
     return {
       status: 'UNAVAILABLE',
@@ -274,6 +303,8 @@ export async function checkOpenPgpKey(email) {
       explanation: 'Public keyserver query could not be completed directly from this browser session.',
       limitations: 'A failed network connection does not indicate that no public key exists.'
     };
+  } finally {
+    cleanup();
   }
 }
 
@@ -282,24 +313,20 @@ export async function checkOpenPgpKey(email) {
  * Discovers whether a public GitHub profile exposes or references this email address.
  * Gracefully handles unauthenticated rate limiting (10 req/min).
  */
-export async function checkGitHubPublicProfile(email) {
+export async function checkGitHubPublicProfile(email, options = {}) {
   const cleanEmail = email.trim().toLowerCase();
   const searchUrl = `https://github.com/search?q=${encodeURIComponent(cleanEmail)}&type=users`;
+  const { signal, cleanup } = createLinkedAbortController(options.signal, 3500);
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
     const url = `https://api.github.com/search/users?q=${encodeURIComponent(cleanEmail)}+in:email`;
     const response = await fetch(url, {
       method: 'GET',
       headers: {
         'Accept': 'application/vnd.github.v3+json'
       },
-      signal: controller.signal
+      signal
     });
-
-    clearTimeout(timeoutId);
 
     if (response.status === 200) {
       const data = await response.json();
@@ -325,10 +352,10 @@ export async function checkGitHubPublicProfile(email) {
           limitations: 'Users who keep their email address private or utilize GitHub no-reply privacy emails will not appear in public email searches.'
         };
       }
-    } else if (response.status === 403) {
+    } else if (response.status === 403 || response.status === 429) {
       return {
         status: 'UNKNOWN',
-        evidence: 'GitHub search API unauthenticated rate limit reached (HTTP 403)',
+        evidence: `GitHub search API unauthenticated rate limit reached (HTTP ${response.status})`,
         profileUrl: searchUrl,
         sourceType: 'live_api',
         explanation: 'GitHub limits unauthenticated searches to 10 requests per minute to prevent user scraping.',
@@ -344,7 +371,10 @@ export async function checkGitHubPublicProfile(email) {
         limitations: 'Platform API status check inconclusive.'
       };
     }
-  } catch {
+  } catch (err) {
+    if (options.signal?.aborted) {
+      throw err;
+    }
     return {
       status: 'UNAVAILABLE',
       evidence: 'GitHub search API query could not be completed from browser session',
@@ -353,6 +383,8 @@ export async function checkGitHubPublicProfile(email) {
       explanation: 'Browser network policy or connection timeout prevented live GitHub search.',
       limitations: 'Client-side connectivity limitation.'
     };
+  } finally {
+    cleanup();
   }
 }
 
@@ -361,7 +393,7 @@ export async function checkGitHubPublicProfile(email) {
  * Combines live checks, structure analysis, domain heuristics, rate-limit indicators, and exposure summary.
  */
 export async function discoverEmailFootprint(inputEmail, options = {}) {
-  const { isSample = false, sampleId = null, onProgress = () => {} } = options;
+  const { isSample = false, sampleId = null, onProgress = () => {}, signal = null } = options;
 
   // 1. If sample scenario is selected, load curated demonstration data
   if (isSample && sampleId) {
@@ -409,25 +441,22 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
 
   // 3. Stage 1: BehindTheEmail Structure & Subaddressing Analysis
   onProgress('Validating RFC 5322 syntax & analyzing domain infrastructure...');
-  await new Promise(r => setTimeout(r, 150));
   const emailIntelligence = analyzeEmailStructure(email);
   const domainInfo = analyzeEmailDomain(domain);
 
-  // 4. Stage 2: Live Gravatar Universal Avatar Verification
-  onProgress('Querying public Gravatar universal avatar hash registry...');
-  const gravatarResult = await checkGravatarAvatar(email);
+  // 4. Concurrent Live Checks: Gravatar, OpenPGP Keyserver, and GitHub Search API
+  onProgress('Querying Gravatar, OpenPGP, and GitHub public registries...');
+  const [gravatarResult, pgpResult, githubResult] = await Promise.all([
+    checkGravatarAvatar(email),
+    checkOpenPgpKey(email, { signal }),
+    checkGitHubPublicProfile(email, { signal })
+  ]);
 
-  // 5. Stage 3: Live Public OpenPGP Keyserver Verification
-  onProgress('Checking public OpenPGP cryptographic key directories...');
-  const pgpResult = await checkOpenPgpKey(email);
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
 
-  // 6. Stage 4: Live GitHub Developer Search
-  onProgress('Searching public developer profiles on GitHub...');
-  const githubResult = await checkGitHubPublicProfile(email);
-
-  // 7. Stage 5: Construct Comprehensive Service Discovery Matrix
   onProgress('Evaluating platform rate limits & service footprint indicators...');
-  await new Promise(r => setTimeout(r, 200));
 
   const services = [];
 

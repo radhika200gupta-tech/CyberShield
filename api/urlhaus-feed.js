@@ -100,6 +100,8 @@ export default async function handler(req, res) {
 
   // 1. Try URLhaus if Auth-Key is configured
   if (authKey) {
+    const urlhausController = new AbortController();
+    const urlhausTimeout = setTimeout(() => urlhausController.abort(), 8000);
     try {
       const urlhausUrl = `https://urlhaus-api.abuse.ch/v2/files/exports/${encodeURIComponent(authKey)}/recent.csv`;
       const headers = req.headers || {};
@@ -111,6 +113,7 @@ export default async function handler(req, res) {
       }
 
       const response = await fetch(urlhausUrl, {
+        signal: urlhausController.signal,
         headers: {
           'Range': rangeHeader,
           'User-Agent': 'CyberShield-ThreatIntel/1.0 (Security Telemetry Aggregator; +https://cybershield.security)'
@@ -126,12 +129,17 @@ export default async function handler(req, res) {
       }
     } catch (urlhausErr) {
       console.warn('URLhaus keyed query failed, falling back to TweetFeed:', urlhausErr.message);
+    } finally {
+      clearTimeout(urlhausTimeout);
     }
   }
 
   // 2. Fetch from legitimate live public threat intelligence feed (TweetFeed)
+  const tweetFeedController = new AbortController();
+  const tweetFeedTimeout = setTimeout(() => tweetFeedController.abort(), 8000);
   try {
     const upstreamResponse = await fetch(TWEETFEED_URL, {
+      signal: tweetFeedController.signal,
       headers: {
         'User-Agent': 'CyberShield-ThreatIntel/1.0 (Security Telemetry Aggregator; +https://cybershield.security)'
       }
@@ -151,8 +159,11 @@ export default async function handler(req, res) {
 
     return sendTextResponse(200, resultCsv, 'TweetFeed Security Telemetry (Live Community Feed)');
   } catch (err) {
-    return sendJsonResponse(502, {
+    const status = err?.name === 'AbortError' ? 504 : 502;
+    return sendJsonResponse(status, {
       error: `Gateway error fetching threat intelligence: ${err.message || 'Connection failure'}`
     });
+  } finally {
+    clearTimeout(tweetFeedTimeout);
   }
 }

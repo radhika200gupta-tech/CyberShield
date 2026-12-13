@@ -235,14 +235,19 @@ export function parseThreatFeedCsv(csvText, hintSource = '') {
   const lines = csvText.split(/\r?\n/);
   let providerLastUpdated = null;
   let hasUrlhausHeader = false;
+  let hasTweetFeedHeader = false;
   let isTweetFeedFormat = false;
   const rawRecords = [];
 
   // Check header lines for format identification
   for (let i = 0; i < Math.min(lines.length, 25); i++) {
     const line = lines[i].trim();
-    if (line.toLowerCase().includes('urlhaus')) {
+    const lowerLine = line.toLowerCase();
+    if (lowerLine.includes('urlhaus') || lowerLine.includes('# id,dateadded,url')) {
       hasUrlhausHeader = true;
+    }
+    if (lowerLine.includes('tweetfeed')) {
+      hasTweetFeedHeader = true;
     }
     if (line.includes('Last updated:')) {
       const match = line.match(/Last updated:\s*([^(]+(?:\(UTC\))?)/i);
@@ -373,7 +378,7 @@ export function parseThreatFeedCsv(csvText, hintSource = '') {
     providerLastUpdated,
     records: rawRecords,
     isHtmlFallback: false,
-    isRecognizedFormat: rawRecords.length > 0,
+    isRecognizedFormat: rawRecords.length > 0 || hasUrlhausHeader || hasTweetFeedHeader,
     detectedSource
   };
 }
@@ -558,7 +563,19 @@ export async function fetchThreatIntelligenceFeed({
         detectedSource 
       } = parseThreatFeedCsv(csvText, sourceHeader);
 
-      if (!isHtmlFallback && !contentType.includes('text/html') && isRecognizedFormat && rawRecords.length > 0) {
+      if (!isHtmlFallback && !contentType.includes('text/html') && isRecognizedFormat) {
+        if (rawRecords.length === 0) {
+          return {
+            success: true,
+            data: [],
+            providerLastUpdated,
+            fetchedAt: fetchTimestamp,
+            sourceName: detectedSource,
+            isProxy: true,
+            isGenuinelyEmpty: true
+          };
+        }
+
         // Reverse so newest records appear first
         const sortedRecords = [...rawRecords].reverse();
         const normalizedData = normalizeThreatRecords(sortedRecords, fetchTimestamp, detectedSource);
@@ -598,10 +615,22 @@ export async function fetchThreatIntelligenceFeed({
         isRecognizedFormat 
       } = parseThreatFeedCsv(csvText, 'TweetFeed Security Telemetry (Live Community Feed)');
 
-      if (!isHtmlFallback && isRecognizedFormat && rawRecords.length > 0) {
+      if (!isHtmlFallback && isRecognizedFormat) {
+        const sourceName = 'TweetFeed Security Telemetry (Live Community Feed)';
+        if (rawRecords.length === 0) {
+          return {
+            success: true,
+            data: [],
+            providerLastUpdated,
+            fetchedAt: fetchTimestamp,
+            sourceName,
+            isProxy: false,
+            isGenuinelyEmpty: true
+          };
+        }
+
         // Keep the latest 250 records and reverse so newest is on top
         const recentRecords = rawRecords.slice(-250).reverse();
-        const sourceName = 'TweetFeed Security Telemetry (Live Community Feed)';
         const normalizedData = normalizeThreatRecords(recentRecords, fetchTimestamp, sourceName);
 
         return {

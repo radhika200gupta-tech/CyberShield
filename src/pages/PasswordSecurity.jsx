@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import {
   FiKey,
@@ -8,6 +8,7 @@ import {
   FiSearch,
   FiCheckCircle,
   FiAlertOctagon,
+  FiRefreshCw,
 } from 'react-icons/fi';
 import PageHeader from "../components/common/PageHeader";
 import Button from "../components/common/Button";
@@ -33,6 +34,18 @@ export default function PasswordSecurity() {
   // Have I Been Pwned API State
   const [checkingBreach, setCheckingBreach] = useState(false);
   const [breachResult, setBreachResult] = useState(null); // { checked, count, isPwned, error }
+  const isMountedRef = useRef(true);
+  const breachControllerRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (breachControllerRef.current) {
+        breachControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   // Preserve AI Security Copilot handoff when arriving via navigation state
   useEffect(() => {
@@ -150,10 +163,22 @@ export default function PasswordSecurity() {
 
   // Have I Been Pwned (HIBP) k-Anonymity API check
   const checkPwnedPassword = async () => {
+    if (checkingBreach) return;
     if (!password) {
       setBreachResult({ error: "Please enter a password first." });
       return;
     }
+
+    if (breachControllerRef.current) {
+      breachControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    breachControllerRef.current = controller;
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 8000);
 
     setCheckingBreach(true);
     setBreachResult(null);
@@ -165,19 +190,26 @@ export default function PasswordSecurity() {
       const suffix = fullHash.substring(5);
 
       // 2. Fetch from HIBP API (only sends first 5 characters of hash)
-      const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`);
+      const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+        signal: controller.signal,
+      });
+      if (res.status === 429) {
+        throw new Error("Breach lookup rate limit reached. Please wait a moment and retry.");
+      }
       if (!res.ok) {
-        throw new Error(`Service returned HTTP ${res.status}`);
+        throw new Error(`Breach lookup service returned HTTP ${res.status}.`);
       }
 
       const text = await res.text();
-      const lines = text.split('\n');
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
+      const lines = text.split('\n');
       let breachCount = 0;
       for (const line of lines) {
         const [hashSuffix, countStr] = line.trim().split(':');
         if (hashSuffix === suffix) {
-          breachCount = parseInt(countStr, 10);
+          const parsedCount = parseInt(countStr, 10);
+          breachCount = Number.isFinite(parsedCount) && parsedCount > 0 ? parsedCount : 1;
           break;
         }
       }
@@ -187,13 +219,27 @@ export default function PasswordSecurity() {
         count: breachCount,
         isPwned: breachCount > 0,
       });
-    } catch {
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      if (err?.name === 'AbortError' && !timedOut) {
+        return;
+      }
       setBreachResult({
         checked: false,
-        error: "Unable to reach the breach database. Please verify your internet connection.",
+        error: timedOut
+          ? "Breach database request timed out after 8 seconds. Please retry."
+          : err?.message && err.message.startsWith("Breach")
+          ? err.message
+          : "Unable to reach the breach database. Please verify your internet connection.",
       });
     } finally {
-      setCheckingBreach(false);
+      clearTimeout(timeoutId);
+      if (breachControllerRef.current === controller) {
+        breachControllerRef.current = null;
+      }
+      if (isMountedRef.current) {
+        setCheckingBreach(false);
+      }
     }
   };
 
@@ -248,6 +294,9 @@ export default function PasswordSecurity() {
                 type={show ? "text" : "password"}
                 value={password}
                 onChange={(e) => {
+                  if (breachControllerRef.current) {
+                    breachControllerRef.current.abort();
+                  }
                   setPassword(e.target.value);
                   setCopied(false);
                   setBreachResult(null);
@@ -297,6 +346,9 @@ export default function PasswordSecurity() {
             <button
               type="button"
               onClick={() => {
+                if (breachControllerRef.current) {
+                  breachControllerRef.current.abort();
+                }
                 setPassword("");
                 setCopied(false);
                 setBreachResult(null);
@@ -311,9 +363,22 @@ export default function PasswordSecurity() {
           {breachResult && (
             <div className="mt-4 pt-4 border-t border-border/50">
               {breachResult.error && (
-                <div className="p-3 rounded-xl border border-warning/30 bg-warning/10 text-warning text-xs flex items-center gap-2">
-                  <FiAlertTriangle size={15} className="shrink-0" />
-                  <span>{breachResult.error}</span>
+                <div role="alert" className="p-3 rounded-xl border border-warning/30 bg-warning/10 text-warning text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FiAlertTriangle size={15} className="shrink-0" />
+                    <span>{breachResult.error}</span>
+                  </div>
+                  {password && (
+                    <button
+                      type="button"
+                      onClick={checkPwnedPassword}
+                      disabled={checkingBreach}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-warning/40 bg-warning/15 hover:bg-warning/25 text-xs font-medium cursor-pointer disabled:opacity-50"
+                    >
+                      <FiRefreshCw size={12} />
+                      <span>Retry</span>
+                    </button>
+                  )}
                 </div>
               )}
 

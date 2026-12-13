@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { FiArrowLeft, FiFileText, FiAlertTriangle, FiAlertCircle, FiCheckCircle, FiClock, FiPlus, FiTrash2, FiEdit2, FiSearch, FiX, FiCheck, FiChevronRight, FiActivity, FiShare2 } from 'react-icons/fi';
+import { FiArrowLeft, FiFileText, FiAlertTriangle, FiAlertCircle, FiCheckCircle, FiClock, FiPlus, FiTrash2, FiEdit2, FiSearch, FiX, FiCheck, FiChevronRight, FiActivity, FiShare2, FiRefreshCw } from 'react-icons/fi';
 import Button from '../components/common/Button';
 import { getIncidents, getInvestigation, saveInvestigation, getAvailableScanners, REL_TYPES, EV_TYPES } from '../utils/incidentStorage';
 import { ROUTES } from '../constants/routes';
@@ -15,6 +15,20 @@ export default function InvestigationWorkspace() {
   const [inv, setInv] = useState(() => incident ? getInvestigation(incident.id, incident) : null), [selNodeId, setSelNodeId] = useState('incident'), [saveStatus, setSaveStatus] = useState('Saved');
   const [evSearch, setEvSearch] = useState(''), [evType, setEvType] = useState('All'), [evRel, setEvRel] = useState('All'), [modal, setModal] = useState(null), saveTimer = useRef(null);
   const [dnsInput, setDnsInput] = useState(''), [dnsLoading, setDnsLoading] = useState(false), [dnsErr, setDnsErr] = useState(''), [dnsResult, setDnsResult] = useState(null);
+  const isMountedRef = useRef(true);
+  const dnsControllerRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const timer = saveTimer.current;
+    return () => {
+      isMountedRef.current = false;
+      if (timer) clearTimeout(timer);
+      if (dnsControllerRef.current) {
+        dnsControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (incident) {
@@ -70,19 +84,36 @@ export default function InvestigationWorkspace() {
     if (!cleaned) { setDnsErr('Please enter a domain or URL.'); return; }
     if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(cleaned)) { setDnsErr('Invalid domain format. Enter a valid hostname (e.g. evil.com).'); return; }
     if (dnsLoading || (dnsResult && dnsResult.domain === cleaned)) return;
+
+    if (dnsControllerRef.current) {
+      dnsControllerRef.current.abort();
+    }
+    const c = new AbortController();
+    dnsControllerRef.current = c;
+    let timedOut = false;
+    const t = setTimeout(() => {
+      timedOut = true;
+      c.abort();
+    }, 8000);
+
     setDnsLoading(true); setDnsResult(null);
-    const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
     try {
       const res = await fetch(`https://dns.boundarylogiclabs.com/check?name=${encodeURIComponent(cleaned)}`, { signal: c.signal });
-      clearTimeout(t);
+      if (res.status === 429) throw new Error('BoundaryDNS rate limit reached. Please wait a moment and retry.');
       if (!res.ok) { const b = await res.json().catch(() => null); throw new Error(b?.error || `HTTP ${res.status}`); }
       const data = await res.json();
+      if (!isMountedRef.current || c.signal.aborted) return;
       if (!data || typeof data.blocked !== 'boolean') throw new Error('Inconclusive telemetry returned.');
-      setDnsResult(data);
+      setDnsResult({ ...data, domain: data.domain || cleaned });
     } catch (err) {
+      if (!isMountedRef.current) return;
+      if (err?.name === 'AbortError' && !timedOut) return;
+      setDnsErr(timedOut ? 'Lookup timed out after 8s.' : (err.message || 'Network error contacting BoundaryDNS.'));
+    } finally {
       clearTimeout(t);
-      setDnsErr(err.name === 'AbortError' ? 'Lookup timed out after 8s.' : (err.message || 'Network error contacting BoundaryDNS.'));
-    } finally { setDnsLoading(false); }
+      if (dnsControllerRef.current === c) dnsControllerRef.current = null;
+      if (isMountedRef.current) setDnsLoading(false);
+    }
   };
   const isDnsSaved = Boolean(dnsResult && (inv?.evidence || []).some((e) => e.source?.includes('BoundaryDNS') && e.title?.toLowerCase() === dnsResult.domain?.toLowerCase()));
   const handleAddDnsEvidence = () => {
@@ -162,7 +193,25 @@ export default function InvestigationWorkspace() {
           <div className="relative flex-1"><FiSearch size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" /><input type="text" placeholder="Enter domain or URL to evaluate (e.g. evil.com, https://phish.net/login)..." value={dnsInput} onChange={(e) => { setDnsInput(e.target.value); if (dnsErr) setDnsErr(''); }} disabled={dnsLoading} className="w-full bg-[#070b12] border border-border rounded-lg pl-8 pr-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent outline-none" /></div>
           <Button type="submit" variant="primary" size="sm" disabled={dnsLoading || !dnsInput.trim()} className="bg-primary hover:bg-primary-hover text-black font-bold shrink-0 min-w-[120px] justify-center">{dnsLoading ? 'Checking...' : 'Check Domain'}</Button>
         </form>
-        {dnsErr && <div className="p-2 rounded bg-danger/10 border border-danger/30 text-danger text-[11px] flex items-center gap-2"><FiAlertTriangle size={13} className="shrink-0" /><span>{dnsErr}</span></div>}
+        {dnsErr && (
+          <div role="alert" className="p-2 rounded bg-danger/10 border border-danger/30 text-danger text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <FiAlertTriangle size={13} className="shrink-0" />
+              <span>{dnsErr}</span>
+            </div>
+            {dnsInput.trim() && (
+              <button
+                type="button"
+                onClick={() => handleBoundaryCheck()}
+                disabled={dnsLoading}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded border border-danger/40 bg-danger/15 hover:bg-danger/25 text-[10px] font-mono cursor-pointer disabled:opacity-50"
+              >
+                <FiRefreshCw size={11} />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        )}
         {dnsResult && (
           <div className="p-2.5 rounded-lg bg-[#070b12] border border-border/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="space-y-1 min-w-0">

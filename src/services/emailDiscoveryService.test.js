@@ -104,5 +104,30 @@ describe('emailDiscoveryService', () => {
       true
     );
   });
+
+  it('propagates external AbortSignal and marks GitHub 429 rate limits as UNKNOWN with evidence', async () => {
+    globalThis.Image = class MockImage {
+      set src(_val) {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    };
+    globalThis.fetch = vi.fn((url) => {
+      if (url.includes('api.github.com')) {
+        return Promise.resolve({ status: 429 });
+      }
+      return Promise.resolve({ status: 404 });
+    });
+
+    const rateRes = await discoverEmailFootprint('ratelimit@custom-corp.io');
+    const githubSvc = rateRes.services.find((s) => s.id === 'github');
+    expect(githubSvc.status).toBe('UNKNOWN');
+    expect(githubSvc.evidence).toMatch(/rate limit/i);
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      discoverEmailFootprint('aborted@custom-corp.io', { signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
 });
 

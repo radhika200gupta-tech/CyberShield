@@ -24,11 +24,15 @@ export default function EmailDiscoverySection({
   const [isSectionOpen, setIsSectionOpen] = useState(true);
   const [lastQuery, setLastQuery] = useState(null);
   const isMountedRef = useRef(true);
+  const activeControllerRef = useRef(null);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      if (activeControllerRef.current) {
+        activeControllerRef.current.abort();
+      }
     };
   }, []);
 
@@ -56,6 +60,12 @@ export default function EmailDiscoverySection({
       return;
     }
 
+    if (activeControllerRef.current) {
+      activeControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    activeControllerRef.current = controller;
+
     setLastQuery({ email: trimmed, options });
     setIsAnalyzing(true);
     setError(null);
@@ -64,20 +74,24 @@ export default function EmailDiscoverySection({
     try {
       const result = await discoverEmailFootprint(trimmed, {
         ...options,
+        signal: controller.signal,
         onProgress: (msg) => {
-          if (isMountedRef.current) setProgressMsg(msg);
+          if (isMountedRef.current && !controller.signal.aborted) setProgressMsg(msg);
         }
       });
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || controller.signal.aborted) return;
       setDiscoveryData(result);
       setServiceFilter('ALL');
       if (onDiscoveryUpdate) {
         onDiscoveryUpdate(result);
       }
     } catch (err) {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || err?.name === 'AbortError') return;
       setError(err.message || 'An error occurred during account discovery lookup.');
     } finally {
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
+      }
       if (isMountedRef.current) {
         setIsAnalyzing(false);
         setProgressMsg('');
