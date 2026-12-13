@@ -48,9 +48,9 @@ function formatBytes(bytes) {
  * blockquotes, bullet lists, numbered lists, and horizontal rules.
  */
 function FormattedMessage({ content }) {
-  if (!content) return null;
-
   const [copiedCodeIdx, setCopiedCodeIdx] = useState(null);
+
+  if (!content) return null;
 
   const handleCopyCode = (codeText, idx) => {
     navigator.clipboard.writeText(codeText);

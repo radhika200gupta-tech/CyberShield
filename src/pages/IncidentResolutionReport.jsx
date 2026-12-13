@@ -45,7 +45,7 @@ export default function IncidentResolutionReport() {
     setErrors(errs); return Object.keys(errs).length === 0;
   };
 
-  const handleFinalize = () => { if (!validateReport()) { showToast('Complete required sections before finalization.', 'error'); return; } setConfirmModal('finalize'); };
+  const handleFinalize = () => { if (!validateReport()) { showToast('Complete required sections before finalization.', 'danger'); return; } setConfirmModal('finalize'); };
   const confirmFinalize = () => { updateRep({ status: 'Finalized' }); setConfirmModal(null); showToast(`Dossier for ${incident.id} finalized!`, 'success'); };
   const confirmResolve = () => { if (incident) { updateIncident(incident.id, { status: 'Resolved' }); setIncidents(getIncidents()); setConfirmModal(null); showToast(`Incident ${incident.id} marked as Resolved.`, 'success'); } };
 

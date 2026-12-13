@@ -4,6 +4,16 @@ import { mockUser } from '../data/mockUser';
 
 const AuthContext = createContext(null);
 
+function getAvatarInitials(name) {
+  const names = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (names.length === 0) return mockUser.avatarInitials;
+  let initials = names[0].charAt(0).toUpperCase();
+  if (names.length > 1) {
+    initials += names[names.length - 1].charAt(0).toUpperCase();
+  }
+  return initials;
+}
+
 // Phase 1: mock, localStorage-backed auth.
 // Phase 2 swap: replace localStorage calls with services/authService.js
 // calls to a Spring Boot /api/auth/* JWT endpoint — the shape of `user`
@@ -28,7 +38,13 @@ export function AuthProvider({ children }) {
   };
 
   const signup = async ({ name, email }) => {
-    const sessionUser = { ...mockUser, name, email };
+    const trimmedName = (name || '').trim() || mockUser.name;
+    const sessionUser = {
+      ...mockUser,
+      name: trimmedName,
+      email,
+      avatarInitials: getAvatarInitials(trimmedName),
+    };
     localStorage.setItem('cybershield-user', JSON.stringify(sessionUser));
     localStorage.setItem('cybershield-token', 'mock-jwt-token');
     setUser(sessionUser);
@@ -46,12 +62,7 @@ export function AuthProvider({ children }) {
     const updatedUser = { ...user, ...data };
     
     if (data.name) {
-      const names = data.name.trim().split(/\s+/);
-      let initials = names[0].charAt(0).toUpperCase();
-      if (names.length > 1) {
-        initials += names[names.length - 1].charAt(0).toUpperCase();
-      }
-      updatedUser.avatarInitials = initials;
+      updatedUser.avatarInitials = getAvatarInitials(data.name);
     }
     
     localStorage.setItem('cybershield-user', JSON.stringify(updatedUser));
