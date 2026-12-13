@@ -216,8 +216,12 @@ export function generateSampleScreenshot(type) {
     ctx.fillText('Customer Support: support@techsupplies.com', 70, 365);
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('Failed to generate sample screenshot image.'));
+        return;
+      }
       const fileName = `sample-${type}.png`;
       const file = new File([blob], fileName, { type: 'image/png' });
       resolve(file);

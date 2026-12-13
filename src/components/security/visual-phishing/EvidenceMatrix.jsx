@@ -54,11 +54,15 @@ export default function EvidenceMatrix({ result }) {
         <div className="flex flex-col divide-y divide-border/40">
           {result.allRulesEvaluated.map((rule) => {
             const isExpanded = expandedRule === rule.id;
+            const panelId = `rule-details-${rule.id}`;
             return (
               <div key={rule.id} className="py-2.5 first:pt-0 last:pb-0 flex flex-col gap-2">
-                <div 
+                <button
+                  type="button"
                   onClick={() => toggleExpand(rule.id)}
-                  className="flex items-center justify-between gap-3 cursor-pointer group hover:bg-surface/30 p-1.5 rounded transition-colors"
+                  aria-expanded={isExpanded}
+                  aria-controls={panelId}
+                  className="w-full text-left flex items-center justify-between gap-3 cursor-pointer group hover:bg-surface/30 p-1.5 rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
                 >
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     {rule.detected ? (
@@ -93,15 +97,15 @@ export default function EvidenceMatrix({ result }) {
                     }`}>
                       {rule.detected ? 'DETECTED' : 'NOT FOUND'}
                     </span>
-                    <button className="text-text-muted group-hover:text-text-primary transition-colors cursor-pointer">
+                    <span aria-hidden="true" className="text-text-muted group-hover:text-text-primary transition-colors">
                       {isExpanded ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
-                    </button>
+                    </span>
                   </div>
-                </div>
+                </button>
 
                 {/* Collapsible rule explanation */}
                 {isExpanded && (
-                  <div className="ml-4 pl-3 border-l-2 border-accent/40 bg-surface/30 p-3 rounded-r-lg space-y-2 text-xs animate-fade-in">
+                  <div id={panelId} className="ml-4 pl-3 border-l-2 border-accent/40 bg-surface/30 p-3 rounded-r-lg space-y-2 text-xs animate-fade-in">
                     <div>
                       <span className="text-xs font-semibold uppercase tracking-wider text-text-muted block">Pattern Description:</span>
                       <p className="text-xs text-text-secondary leading-relaxed mt-0.5">{rule.description}</p>

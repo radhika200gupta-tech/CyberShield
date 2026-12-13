@@ -331,7 +331,9 @@ export function ScoringBreakdownPanel({ result }) {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] text-center">
           <div className={`p-2 rounded-lg border transition-all ${
             !isInsufficientEvidence && score < 25
-              ? 'bg-success/15 border-success/40 text-success font-bold shadow-sm'
+              ? score === 0
+                ? 'bg-success/15 border-success/40 text-success font-bold shadow-sm'
+                : 'bg-warning/15 border-warning/40 text-warning font-bold shadow-sm'
               : 'bg-surface/50 border-border/40 text-text-muted'
           }`}>
             <span className="block text-[10px] uppercase">Low Risk</span>

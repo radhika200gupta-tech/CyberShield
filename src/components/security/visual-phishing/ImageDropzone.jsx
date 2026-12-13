@@ -33,6 +33,10 @@ export default function ImageDropzone({ onFileSelected, isAnalyzing, error, onEr
   useEffect(() => {
     const handlePaste = (e) => {
       if (isAnalyzing) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable) {
+        return;
+      }
       const items = e.clipboardData?.items;
       if (!items) return;
 
@@ -93,6 +97,9 @@ export default function ImageDropzone({ onFileSelected, isAnalyzing, error, onEr
       onFileSelected(sampleFile);
     } catch (err) {
       console.error("Failed to generate sample screenshot:", err);
+      if (onErrorClear) {
+        onErrorClear(err?.message || 'Failed to generate sample screenshot. Please try uploading an image.');
+      }
     } finally {
       setLoadingSample(false);
     }

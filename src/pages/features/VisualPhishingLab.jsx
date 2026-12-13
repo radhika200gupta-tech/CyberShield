@@ -38,6 +38,14 @@ export default function VisualPhishingLab() {
   const [history, setHistory] = useState(() => visualPhishingService.getHistory());
   const [copied, setCopied] = useState(false);
   const fileInputRef = useRef(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Clean up object URLs to prevent memory leaks
   useEffect(() => {
@@ -90,18 +98,20 @@ export default function VisualPhishingLab() {
       const result = await visualPhishingService.analyzeImage(
         file,
         (status) => {
-          setOcrProgress(status);
+          if (isMountedRef.current) setOcrProgress(status);
         },
         (evt) => {
-          addTimelineEvent(evt);
+          if (isMountedRef.current) addTimelineEvent(evt);
         }
       );
 
+      if (!isMountedRef.current) return;
       setAnalysisResult(result);
       setHistory(visualPhishingService.getHistory());
       setOcrProgress('Analysis Complete');
     } catch (err) {
       console.error("Analysis failed:", err);
+      if (!isMountedRef.current) return;
       const errorMessage = err.message || "Failed to analyze screenshot. OCR engine encountered an error.";
       setError(errorMessage);
       const failedResult = visualPhishingService.createFailedResult(file, errorMessage);
@@ -113,7 +123,9 @@ export default function VisualPhishingLab() {
         type: 'error'
       });
     } finally {
-      setIsAnalyzing(false);
+      if (isMountedRef.current) {
+        setIsAnalyzing(false);
+      }
     }
   };
 
@@ -143,21 +155,26 @@ export default function VisualPhishingLab() {
     e.target.value = '';
   };
 
+  const handleFileSelectedRef = useRef(handleFileSelected);
+  useEffect(() => {
+    handleFileSelectedRef.current = handleFileSelected;
+  });
+
   // Automatically receive and analyze screenshot transferred from ScreenshotAnalyzer or other features
   useEffect(() => {
-    const handoffFile = consumeTransferredScreenshot() || location.state?.transferredFile;
-    if (handoffFile && (handoffFile instanceof File || handoffFile instanceof Blob)) {
-      const timer = setTimeout(() => {
+    const timer = setTimeout(() => {
+      const stateFile = location.state?.transferredFile;
+      const handoffFile = stateFile || consumeTransferredScreenshot();
+      if (handoffFile && (handoffFile instanceof File || handoffFile instanceof Blob)) {
         setCopilotHandoffReceived(true);
-        handleFileSelected(handoffFile);
-        if (location.state?.transferredFile) {
+        handleFileSelectedRef.current(handoffFile);
+        if (stateFile) {
           navigate(location.pathname, { replace: true, state: {} });
         }
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [location.pathname, location.state, navigate]);
 
   const handleCopyText = () => {
     if (!analysisResult?.text) return;

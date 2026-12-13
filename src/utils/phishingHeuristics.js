@@ -241,7 +241,7 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
     let matchedText = null;
 
     if (rule.id === 'SUSPICIOUS_URL') {
-      // Check detected URLs first; fallback to normalized text
+      // Check extracted URLs first; always fall back to normalized text if none of the extracted URLs triggered
       if (detectedUrls.length > 0) {
         const matchingUrl = detectedUrls.find(url => rule.pattern.test(url));
         if (matchingUrl) {
@@ -249,7 +249,8 @@ export function analyzePhishingHeuristics(ocrInput, optWords = []) {
           matchedText = matchingUrl;
           urlCount++;
         }
-      } else {
+      }
+      if (!isDetected) {
         const textMatch = normalizedText.match(rule.pattern);
         if (textMatch) {
           isDetected = true;
