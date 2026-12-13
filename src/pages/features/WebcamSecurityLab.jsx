@@ -9,7 +9,7 @@ import { LineChart, Line, YAxis, ResponsiveContainer, Tooltip } from 'recharts';
 import Button from '../../components/common/Button';
 import PageHeader from '../../components/common/PageHeader';
 import CameraViewport from '../../components/security/CameraViewport';
-import { visionService } from '../../services/visionService';
+import { getCameraErrorMessage, visionService } from '../../services/visionService';
 
 function getStatusBadge(status) {
   switch (status) {
@@ -54,6 +54,8 @@ function getStatusBadge(status) {
 
 export default function WebcamSecurityLab() {
   const videoRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const startInFlightRef = useRef(false);
 
   // Stream & Hardware States
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -61,6 +63,7 @@ export default function WebcamSecurityLab() {
   const [isScanning, setIsScanning] = useState(false);
   const [errorState, setErrorState] = useState(null);
   const [sessionUptime, setSessionUptime] = useState(0);
+  const [resolutionLabel, setResolutionLabel] = useState('1280 × 720');
 
   // Telemetry & Real-Time Analytics
   const [telemetry, setTelemetry] = useState(null);
@@ -88,29 +91,42 @@ export default function WebcamSecurityLab() {
 
   // Initial passive audit on mount & clean unmount
   useEffect(() => {
-    visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
+    isMountedRef.current = true;
+    visionService
+      .runPrivacyAudit()
+      .then((audit) => {
+        if (isMountedRef.current) setAuditResults(audit);
+      })
+      .catch(console.error);
 
     return () => {
+      isMountedRef.current = false;
+      startInFlightRef.current = false;
       visionService.stopCamera();
     };
   }, []);
 
+  // Dismiss snapshot modal on Escape key
+  useEffect(() => {
+    if (!selectedSnapshot) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setSelectedSnapshot(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedSnapshot]);
+
   // Session uptime timer
   useEffect(() => {
-    let timer = null;
-    if (isCameraActive) {
-      timer = setInterval(() => {
-        setSessionUptime(prev => prev + 1);
-      }, 1000);
-    } else {
-      setSessionUptime(0);
-    }
-    return () => {
-      if (timer) clearInterval(timer);
-    };
+    if (!isCameraActive) return undefined;
+    const timer = setInterval(() => {
+      setSessionUptime(prev => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
   }, [isCameraActive]);
 
   const addTimelineEvent = (msg, type = 'info', category = 'SYSTEM') => {
+    if (!isMountedRef.current) return;
     setTimeline(prev => [
       { 
         id: Date.now().toString() + Math.random().toString(36).substring(2, 5), 
@@ -124,12 +140,16 @@ export default function WebcamSecurityLab() {
   };
 
   const handleStartCamera = async () => {
+    if (startInFlightRef.current || isInitializing || isCameraActive) return;
+
+    startInFlightRef.current = true;
     setErrorState(null);
     setIsInitializing(true);
     addTimelineEvent('Requesting browser camera permission & initializing sensor feed...', 'info', 'STREAM');
 
     try {
-      await visionService.startCamera(videoRef.current, (newTelemetry) => {
+      const started = await visionService.startCamera(videoRef.current, (newTelemetry) => {
+        if (!isMountedRef.current) return;
         setTelemetry(newTelemetry);
         setTelemetryHistory(prev => [
           ...prev, 
@@ -152,59 +172,102 @@ export default function WebcamSecurityLab() {
         }
       });
 
+      if (!isMountedRef.current) {
+        visionService.stopCamera();
+        return;
+      }
+
+      if (!started) {
+        return;
+      }
+
+      const activeTrack = visionService.stream?.getVideoTracks?.()[0];
+      const trackSettings = activeTrack?.getSettings?.() || {};
+      const width = videoRef.current?.videoWidth || trackSettings.width || 1280;
+      const height = videoRef.current?.videoHeight || trackSettings.height || 720;
+      const detectedRes = `${width} × ${height}`;
+      const detectedFps = trackSettings.frameRate ? `${Math.round(trackSettings.frameRate)} FPS` : '30 FPS';
+
+      setResolutionLabel(detectedRes);
+      setSessionUptime(0);
       setIsCameraActive(true);
-      setIsInitializing(false);
-      addTimelineEvent('Camera hardware stream established (1280×720 @ 30 FPS).', 'success', 'STREAM');
+      addTimelineEvent(`Camera hardware stream established (${detectedRes} @ ${detectedFps}).`, 'success', 'STREAM');
 
       // Refresh privacy audit to reflect active stream state
-      visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
+      visionService
+        .runPrivacyAudit()
+        .then((audit) => {
+          if (isMountedRef.current) setAuditResults(audit);
+        })
+        .catch(console.error);
     } catch (err) {
+      if (!isMountedRef.current) return;
       setIsCameraActive(false);
-      setIsInitializing(false);
-      const isDenied = err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError';
-      const errMsg = isDenied
-        ? 'CAMERA PERMISSION DENIED. Browser camera permission was refused. Please grant permission in your browser address bar settings to proceed.'
-        : 'CAMERA HARDWARE ERROR. Unable to access a local video input device. Please check hardware connection or close applications using the webcam.';
+      const errMsg = getCameraErrorMessage(err);
       setErrorState(errMsg);
-      addTimelineEvent(errMsg, 'error', 'PERMISSION');
+      addTimelineEvent(errMsg, 'error', err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' ? 'PERMISSION' : 'HARDWARE');
 
-      // Refresh privacy audit to reflect blocked state
-      visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
+      // Refresh privacy audit to reflect blocked/error state
+      visionService
+        .runPrivacyAudit()
+        .then((audit) => {
+          if (isMountedRef.current) setAuditResults(audit);
+        })
+        .catch(console.error);
+    } finally {
+      startInFlightRef.current = false;
+      if (isMountedRef.current) {
+        setIsInitializing(false);
+      }
     }
   };
 
   const handleStopCamera = () => {
+    startInFlightRef.current = false;
     visionService.stopCamera();
     setIsCameraActive(false);
     setIsInitializing(false);
+    setSessionUptime(0);
+    setResolutionLabel('1280 × 720');
     setTelemetry(null);
     setTelemetryHistory([]);
     addTimelineEvent('Camera stream stopped. Hardware sensor released.', 'info', 'STREAM');
 
     // Refresh audit to reflect offline state
-    visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
+    visionService
+      .runPrivacyAudit()
+      .then((audit) => {
+        if (isMountedRef.current) setAuditResults(audit);
+      })
+      .catch(console.error);
   };
 
   const handleCaptureSnapshot = () => {
     const snap = visionService.captureSnapshot();
-    if (snap) {
-      const snapObj = {
-        id: Date.now().toString(),
-        dataUrl: snap,
-        time: new Date().toLocaleTimeString(),
-        timestamp: Date.now(),
-        telemetry: telemetry ? { ...telemetry } : {
-          fps: 30,
-          motion: 0,
-          brightness: 50,
-          contrast: 50,
-          stability: 100,
-          riskScore: 87
-        }
-      };
-      setSnapshots(prev => [snapObj, ...prev].slice(0, 12));
-      addTimelineEvent(`Security snapshot captured at ${snapObj.time}. Stored in browser memory.`, 'success', 'CAPTURE');
+    if (!snap) {
+      const readinessMsg = 'Unable to capture snapshot: video stream is not ready yet. Ensure camera feed is active and rendering frames.';
+      setErrorState(readinessMsg);
+      addTimelineEvent(readinessMsg, 'warning', 'CAPTURE');
+      return;
     }
+
+    const snapObj = {
+      id: Date.now().toString(),
+      dataUrl: snap,
+      time: new Date().toLocaleTimeString(),
+      timestamp: Date.now(),
+      resolution: resolutionLabel,
+      telemetry: telemetry ? { ...telemetry } : {
+        fps: 30,
+        motion: 0,
+        brightness: 50,
+        contrast: 50,
+        stability: 100,
+        riskScore: 87
+      }
+    };
+    setSnapshots(prev => [snapObj, ...prev].slice(0, 12));
+    addTimelineEvent(`Security snapshot captured at ${snapObj.time}. Stored in browser memory.`, 'success', 'CAPTURE');
   };
 
   const handleDeleteSnapshot = (id) => {
@@ -237,7 +300,9 @@ export default function WebcamSecurityLab() {
 
     try {
       await new Promise(resolve => setTimeout(resolve, 500));
+      if (!isMountedRef.current) return;
       const audit = await visionService.runPrivacyAudit();
+      if (!isMountedRef.current) return;
       setAuditResults(audit);
       addTimelineEvent(
         `Privacy audit complete: ${audit.counts.pass} passed, ${audit.counts.warning} warning(s), ${audit.counts.blocked} blocked.`,
@@ -248,7 +313,7 @@ export default function WebcamSecurityLab() {
       console.error('Audit failed:', err);
       addTimelineEvent('Privacy audit failed to query browser state.', 'error', 'AUDIT');
     } finally {
-      setIsScanning(false);
+      if (isMountedRef.current) setIsScanning(false);
     }
   };
 
@@ -358,7 +423,7 @@ export default function WebcamSecurityLab() {
 
       {/* 2. ERROR / BLOCKED PERMISSION BANNER */}
       {errorState && (
-        <div className="bg-danger/15 border border-danger/30 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-danger w-full shadow-sm animate-fade-in">
+        <div role="alert" className="bg-danger/15 border border-danger/30 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-danger w-full shadow-sm animate-fade-in">
           <div className="flex items-center gap-3.5 min-w-0">
             <FiAlertTriangle size={22} className="shrink-0 text-danger" />
             <div className="flex flex-col min-w-0">
@@ -518,7 +583,7 @@ export default function WebcamSecurityLab() {
           </div>
           <div className="flex items-baseline justify-between my-1">
             <span className="text-lg sm:text-xl font-display font-bold text-text-primary">
-              1280×720
+              {resolutionLabel.replace(/\s+/g, '')}
             </span>
             <span className="text-xs font-mono text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
               LOCAL
@@ -565,7 +630,8 @@ export default function WebcamSecurityLab() {
               <CameraViewport 
                 videoRef={videoRef} 
                 isScanning={isScanning} 
-                isCameraActive={isCameraActive} 
+                isCameraActive={isCameraActive}
+                resolutionLabel={resolutionLabel}
               />
             </div>
 
@@ -746,15 +812,19 @@ export default function WebcamSecurityLab() {
                       {/* Card Button Actions */}
                       <div className="pt-2 border-t border-border/50 flex items-center justify-between">
                         <button
+                          type="button"
                           onClick={() => handleDownloadSnapshot(snap)}
                           title="Save image file locally"
+                          aria-label={`Download snapshot ${snap.time}`}
                           className="text-text-secondary hover:text-accent p-1 transition-colors cursor-pointer"
                         >
                           <FiDownload size={14} />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleDeleteSnapshot(snap.id)}
                           title="Delete snapshot from memory"
+                          aria-label={`Delete snapshot ${snap.time}`}
                           className="text-text-secondary hover:text-danger p-1 transition-colors cursor-pointer"
                         >
                           <FiTrash2 size={14} />
@@ -805,7 +875,7 @@ export default function WebcamSecurityLab() {
 
             {/* Audit Counts KPI Bar */}
             {auditResults && (
-              <div className="grid grid-cols-4 gap-2 text-center font-mono text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono text-xs">
                 <button
                   type="button"
                   onClick={() => setAuditFilter(auditFilter === 'PASS' ? 'ALL' : 'PASS')}
@@ -977,24 +1047,29 @@ export default function WebcamSecurityLab() {
       {/* 5. FULL RESOLUTION SNAPSHOT LIGHTBOX MODAL */}
       {selectedSnapshot && (
         <div 
+          role="dialog"
+          aria-modal="true"
+          aria-label="Security evidence snapshot preview"
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
           onClick={() => setSelectedSnapshot(null)}
         >
           <div 
-            className="bg-bg-elevated border border-border rounded-2xl max-w-3xl w-full p-4 sm:p-6 shadow-2xl flex flex-col gap-4"
+            className="bg-bg-elevated border border-border rounded-2xl max-w-3xl w-full p-4 sm:p-6 shadow-2xl flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3.5 border-b border-border/70">
-              <div className="flex items-center gap-2.5">
-                <FiCamera className="text-accent" size={20} />
-                <h3 className="text-base font-semibold text-text-primary">
+            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-border/70">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FiCamera className="text-accent shrink-0" size={20} />
+                <h3 className="text-base font-semibold text-text-primary truncate">
                   Security Evidence Snapshot — {selectedSnapshot.time}
                 </h3>
               </div>
               <button 
+                type="button"
+                aria-label="Close snapshot modal"
                 onClick={() => setSelectedSnapshot(null)}
-                className="text-text-secondary hover:text-text-primary p-2 rounded-lg border border-border/60 hover:bg-surface cursor-pointer"
+                className="text-text-secondary hover:text-text-primary p-2 rounded-lg border border-border/60 hover:bg-surface cursor-pointer shrink-0"
               >
                 <FiX size={18} />
               </button>
@@ -1025,12 +1100,12 @@ export default function WebcamSecurityLab() {
               </div>
               <div className="bg-surface/80 p-3 rounded-lg border border-border/60">
                 <span className="text-xs font-mono uppercase tracking-wider text-text-muted block">HARDWARE RESOLUTION</span>
-                <span className="text-base font-display font-bold text-accent">1280 × 720</span>
+                <span className="text-base font-display font-bold text-accent">{selectedSnapshot.resolution || '1280 × 720'}</span>
               </div>
             </div>
 
             {/* Modal Footer Actions */}
-            <div className="flex items-center justify-between pt-2.5 border-t border-border/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-border/60">
               <span className="text-xs font-mono text-text-secondary">
                 Client RAM storage only. Not shared or uploaded.
               </span>

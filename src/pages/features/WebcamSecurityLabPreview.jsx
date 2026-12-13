@@ -4,12 +4,15 @@ import Button from '../../components/common/Button';
 import CameraViewport from '../../components/security/CameraViewport';
 import VisionTelemetry from '../../components/security/VisionTelemetry';
 import VisionAnalysisPanel from '../../components/security/VisionAnalysisPanel';
-import { visionService } from '../../services/visionService';
+import { getCameraErrorMessage, visionService } from '../../services/visionService';
 
 export default function WebcamSecurityLabPreview() {
   const videoRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const startInFlightRef = useRef(false);
   
   const [isCameraActive, setIsCameraActive] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [telemetry, setTelemetry] = useState(null);
   const [telemetryHistory, setTelemetryHistory] = useState([]);
@@ -23,24 +26,38 @@ export default function WebcamSecurityLabPreview() {
   const lastMotionAlertRef = useRef(0);
 
   useEffect(() => {
+    isMountedRef.current = true;
     // Run initial passive privacy audit on mount
-    visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
+    visionService
+      .runPrivacyAudit()
+      .then((audit) => {
+        if (isMountedRef.current) setAuditResults(audit);
+      })
+      .catch(console.error);
 
     // Cleanup on unmount
     return () => {
+      isMountedRef.current = false;
+      startInFlightRef.current = false;
       visionService.stopCamera();
     };
   }, []);
 
   const addTimelineEvent = (msg, type = 'info') => {
+    if (!isMountedRef.current) return;
     setTimeline(prev => [{ id: Date.now().toString(), time: new Date().toLocaleTimeString(), msg, type }, ...prev].slice(0, 20));
   };
 
   const handleStartCamera = async () => {
+    if (startInFlightRef.current || isInitializing || isCameraActive) return;
+
+    startInFlightRef.current = true;
     setErrorState(null);
+    setIsInitializing(true);
     try {
       addTimelineEvent('Requesting camera access...', 'info');
-      await visionService.startCamera(videoRef.current, (newTelemetry) => {
+      const started = await visionService.startCamera(videoRef.current, (newTelemetry) => {
+        if (!isMountedRef.current) return;
         setTelemetry(newTelemetry);
         setTelemetryHistory(prev => [...prev, { time: Date.now(), motion: newTelemetry.motion, stability: newTelemetry.stability }].slice(-60));
         
@@ -51,42 +68,75 @@ export default function WebcamSecurityLabPreview() {
           addTimelineEvent(`Elevated motion detected (${Math.round(newTelemetry.motion)}% frame delta).`, 'warning');
         }
       });
+      if (!isMountedRef.current) {
+        visionService.stopCamera();
+        return;
+      }
+      if (!started) return;
+
       setIsCameraActive(true);
       addTimelineEvent('Camera stream established.', 'success');
       
       // Refresh audit to reflect active stream state
-      visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
-    } catch {
+      visionService
+        .runPrivacyAudit()
+        .then((audit) => {
+          if (isMountedRef.current) setAuditResults(audit);
+        })
+        .catch(console.error);
+    } catch (err) {
+      if (!isMountedRef.current) return;
       setIsCameraActive(false);
-      setErrorState('CAMERA ACCESS BLOCKED. CyberShield requires browser camera permission to initialize the vision lab.');
-      addTimelineEvent('Camera access denied or failed.', 'error');
+      const errMsg = getCameraErrorMessage(err);
+      setErrorState(errMsg);
+      addTimelineEvent(errMsg, 'error');
       
       // Refresh audit to reflect blocked state
-      visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
+      visionService
+        .runPrivacyAudit()
+        .then((audit) => {
+          if (isMountedRef.current) setAuditResults(audit);
+        })
+        .catch(console.error);
+    } finally {
+      startInFlightRef.current = false;
+      if (isMountedRef.current) setIsInitializing(false);
     }
   };
 
   const handleStopCamera = () => {
+    startInFlightRef.current = false;
     visionService.stopCamera();
     setIsCameraActive(false);
+    setIsInitializing(false);
     setTelemetry(null);
     setTelemetryHistory([]);
     addTimelineEvent('Camera stream stopped.', 'info');
     
     // Refresh audit to reflect offline stream state
-    visionService.runPrivacyAudit().then(setAuditResults).catch(console.error);
+    visionService
+      .runPrivacyAudit()
+      .then((audit) => {
+        if (isMountedRef.current) setAuditResults(audit);
+      })
+      .catch(console.error);
   };
 
   const handleCapture = () => {
     const snap = visionService.captureSnapshot();
-    if (snap) {
-      setSnapshot({
-        dataUrl: snap,
-        telemetry: { ...telemetry },
-        time: new Date().toLocaleTimeString()
-      });
-      addTimelineEvent('Security snapshot captured.', 'success');
+    if (!snap) {
+      const readinessMsg = 'Unable to capture snapshot: video stream is not ready yet.';
+      setErrorState(readinessMsg);
+      addTimelineEvent(readinessMsg, 'warning');
+      return;
     }
+
+    setSnapshot({
+      dataUrl: snap,
+      telemetry: telemetry ? { ...telemetry } : { riskScore: 87, motion: 0, brightness: 0 },
+      time: new Date().toLocaleTimeString()
+    });
+    addTimelineEvent('Security snapshot captured.', 'success');
   };
 
   const handleRunScan = async () => {
@@ -97,7 +147,9 @@ export default function WebcamSecurityLabPreview() {
     try {
       // Step through audit checks with realistic feedback
       await new Promise(resolve => setTimeout(resolve, 600));
+      if (!isMountedRef.current) return;
       const audit = await visionService.runPrivacyAudit();
+      if (!isMountedRef.current) return;
       setAuditResults(audit);
       addTimelineEvent(
         `Privacy audit complete: ${audit.counts.pass} passed, ${audit.counts.warning} warning(s).`,
@@ -107,7 +159,7 @@ export default function WebcamSecurityLabPreview() {
       console.error('Audit failed:', err);
       addTimelineEvent('Privacy audit failed to query browser state.', 'error');
     } finally {
-      setIsScanning(false);
+      if (isMountedRef.current) setIsScanning(false);
     }
   };
 
@@ -116,15 +168,15 @@ export default function WebcamSecurityLabPreview() {
       
       {/* ERROR BANNER */}
       {errorState && (
-        <div className="bg-danger/20 border-b border-danger/40 p-4 flex items-center justify-between text-danger">
-           <div className="flex items-center gap-3">
-             <FiAlertTriangle size={20} />
-             <div>
-               <span className="font-bold text-sm block">CAMERA ACCESS BLOCKED</span>
-               <span className="text-xs opacity-90">{errorState}</span>
+        <div role="alert" className="bg-danger/20 border-b border-danger/40 p-4 flex flex-wrap items-center justify-between gap-3 text-danger">
+           <div className="flex items-center gap-3 min-w-0">
+             <FiAlertTriangle size={20} className="shrink-0" />
+             <div className="min-w-0">
+               <span className="font-bold text-sm block">CAMERA ACCESS ISSUE</span>
+               <span className="text-xs opacity-90 break-words">{errorState}</span>
              </div>
            </div>
-           <Button variant="outline" onClick={handleStartCamera} className="text-xs">TRY AGAIN</Button>
+           <Button variant="outline" onClick={handleStartCamera} disabled={isInitializing} className="text-xs shrink-0">TRY AGAIN</Button>
         </div>
       )}
 
@@ -141,8 +193,8 @@ export default function WebcamSecurityLabPreview() {
         
         <div className="flex flex-wrap items-center gap-2">
            {!isCameraActive ? (
-             <Button variant="primary" onClick={handleStartCamera} className="text-xs flex items-center gap-2">
-               <FiCamera /> START CAMERA
+             <Button variant="primary" onClick={handleStartCamera} disabled={isInitializing} className="text-xs flex items-center gap-2">
+               <FiCamera /> {isInitializing ? 'INITIALIZING...' : 'START CAMERA'}
              </Button>
            ) : (
              <>
