@@ -1,4 +1,5 @@
 import { FiShield, FiAlertTriangle, FiLink, FiKey, FiActivity, FiCpu, FiLock } from 'react-icons/fi';
+import { useSelector } from 'react-redux';
 import { useAuth } from '../context/AuthContext';
 import StatCard from '../components/dashboard/StatCard';
 import QuickActions from '../components/dashboard/QuickActions';
@@ -16,7 +17,12 @@ import {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { completedScenarioIds, stats: phishingStats } = useSelector((state) => state.phishing);
   const firstName = user?.name?.split(' ')[0] || 'Operator';
+  const phishingAccuracy =
+    phishingStats.completed > 0
+      ? Math.round((phishingStats.correct / phishingStats.completed) * 100)
+      : 0;
 
   return (
     <div className="space-y-6 max-w-[1400px] w-full min-w-0 mx-auto pb-8 animate-fade-in">
@@ -120,7 +126,11 @@ export default function Dashboard() {
            <FiShield className="text-primary shrink-0 mt-0.5" size={16} />
            <div className="min-w-0 flex-1">
              <h4 className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-1 truncate">Security Posture</h4>
-             <p className="text-[10px] text-text-muted leading-relaxed break-words">Overall posture is stable at {dashboardCards.securityScore}/100. Consider completing pending Phishing Simulator training.</p>
+             <p className="text-[10px] text-text-muted leading-relaxed break-words">
+               {completedScenarioIds.length > 0
+                 ? `Overall posture is stable at ${dashboardCards.securityScore}/100. Phishing Simulator: ${completedScenarioIds.length}/4 scenarios completed (${phishingAccuracy}% accuracy).`
+                 : `Overall posture is stable at ${dashboardCards.securityScore}/100. Consider completing pending Phishing Simulator training.`}
+             </p>
            </div>
         </div>
         <div className="p-4 rounded-xl border border-border/30 bg-bg-elevated/20 flex items-start gap-3 min-w-0 sm:col-span-2 lg:col-span-1">

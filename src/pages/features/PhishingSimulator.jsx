@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useSelector, useDispatch } from 'react-redux';
 import { motion, AnimatePresence } from 'framer-motion';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
@@ -6,8 +7,13 @@ import PageHeader from '../../components/common/PageHeader';
 import { 
   FiCheckCircle, FiAlertCircle, FiArrowRight, FiShield, FiMail, 
   FiEye, FiUser, FiLink, FiAlignLeft, FiX, FiActivity, FiTarget, 
-  FiTrendingUp, FiAward, FiSave, FiAlertTriangle, FiInfo
+  FiTrendingUp, FiAward, FiSave, FiAlertTriangle, FiInfo, FiRotateCcw
 } from 'react-icons/fi';
+import {
+  submitScenarioAnswer,
+  goToNextScenario,
+  resetPhishingProgress,
+} from '../../store/phishingSlice';
 
 const SCENARIOS = [
   {
@@ -96,65 +102,61 @@ const SCENARIOS = [
 ];
 
 export default function PhishingSimulator() {
-  const [currentScenarioIndex, setCurrentScenarioIndex] = useState(0);
-  const [userAnswer, setUserAnswer] = useState(null);
+  const dispatch = useDispatch();
+  const { currentScenarioIndex, completedScenarioIds, selectedAnswers, stats } = useSelector(
+    (state) => state.phishing
+  );
+
+  // Temporary UI-only state kept local to this component
   const [activeInspection, setActiveInspection] = useState(null);
   const [hasSaved, setHasSaved] = useState(false);
-  
-  const [stats, setStats] = useState({
-    completed: 0,
-    correct: 0,
-    streak: 0
-  });
+  const saveTimerRef = useRef(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem('cybershield_phishing_stats');
-    if (saved) {
-      try {
-        setStats(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to parse saved stats");
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
       }
-    }
+    };
   }, []);
 
-  const updateStats = (newStats) => {
-    setStats(newStats);
-    localStorage.setItem('cybershield_phishing_stats', JSON.stringify(newStats));
+  const triggerSavedIndicator = () => {
     setHasSaved(true);
-    setTimeout(() => setHasSaved(false), 3000);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = setTimeout(() => setHasSaved(false), 3000);
   };
 
-  const scenario = SCENARIOS[currentScenarioIndex];
-  const isCorrect = userAnswer !== null && (userAnswer === scenario.correctAnswer);
-  const progressPercent = ((currentScenarioIndex + 1) / SCENARIOS.length) * 100;
+  const safeIndex = currentScenarioIndex < SCENARIOS.length ? currentScenarioIndex : 0;
+  const scenario = SCENARIOS[safeIndex];
+  const userAnswer = selectedAnswers[scenario.id] ?? null;
+  const isCorrect = userAnswer !== null && userAnswer === scenario.correctAnswer;
+  const progressPercent = ((safeIndex + 1) / SCENARIOS.length) * 100;
 
   const handleAnswer = (option) => {
     if (userAnswer !== null) return;
-    
-    const correct = option === scenario.correctAnswer;
-    const newStats = {
-      completed: stats.completed + 1,
-      correct: stats.correct + (correct ? 1 : 0),
-      streak: correct ? stats.streak + 1 : 0,
-    };
-    
-    updateStats(newStats);
-    setUserAnswer(option);
+
+    dispatch(
+      submitScenarioAnswer({
+        scenarioId: scenario.id,
+        selectedOption: option,
+        isCorrect: option === scenario.correctAnswer,
+      })
+    );
+    triggerSavedIndicator();
     setActiveInspection(null);
   };
 
   const nextScenario = () => {
-    if (currentScenarioIndex < SCENARIOS.length - 1) {
-      setCurrentScenarioIndex(i => i + 1);
-      setUserAnswer(null);
-      setActiveInspection(null);
-    } else {
-      // Loop back to start for endless training practice
-      setCurrentScenarioIndex(0);
-      setUserAnswer(null);
-      setActiveInspection(null);
-    }
+    dispatch(goToNextScenario({ totalScenarios: SCENARIOS.length }));
+    setActiveInspection(null);
+  };
+
+  const handleResetProgress = () => {
+    dispatch(resetPhishingProgress());
+    setActiveInspection(null);
+    setHasSaved(false);
   };
 
   const statsData = [
@@ -178,11 +180,21 @@ export default function PhishingSimulator() {
         badge="Interactive security awareness training"
         icon={<FiTarget />}
       >
-        <div className="h-6 flex items-center">
+        <div className="flex items-center gap-3 min-h-[24px]">
           {hasSaved && (
             <span className="text-xs font-medium text-success flex items-center gap-1.5 animate-fade-in">
               <FiSave size={14} /> Progress saved locally
             </span>
+          )}
+          {(stats.completed > 0 || completedScenarioIds.length > 0) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleResetProgress}
+              className="text-xs"
+            >
+              <FiRotateCcw size={13} className="mr-1.5" /> Reset Progress
+            </Button>
           )}
         </div>
       </PageHeader>
@@ -193,7 +205,12 @@ export default function PhishingSimulator() {
           <div className="flex-1">
             <div className="flex justify-between items-end mb-2">
               <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wider">Training Progress</h3>
-              <span className="text-sm font-medium text-text-primary">Scenario {currentScenarioIndex + 1} of {SCENARIOS.length}</span>
+              <span className="text-sm font-medium text-text-primary">
+                Scenario {safeIndex + 1} of {SCENARIOS.length}
+                <span className="text-xs text-text-muted ml-2">
+                  ({completedScenarioIds.length}/{SCENARIOS.length} completed)
+                </span>
+              </span>
             </div>
             <div className="w-full h-2 bg-surface rounded-full overflow-hidden border border-border">
               <motion.div 
@@ -465,7 +482,7 @@ export default function PhishingSimulator() {
                     
                     <div className="flex justify-end pt-2 border-t border-border/50">
                       <Button variant="primary" onClick={nextScenario} className="group px-6">
-                        {currentScenarioIndex < SCENARIOS.length - 1 ? 'Next Training Scenario' : 'Restart Training Lab'} 
+                        {safeIndex < SCENARIOS.length - 1 ? 'Next Training Scenario' : 'Restart Training Lab'} 
                         <FiArrowRight className="ml-2 group-hover:translate-x-1 transition-transform" />
                       </Button>
                     </div>
