@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Card from '../components/common/Card';
 import Button from '../components/common/Button';
 import Input from '../components/common/Input';
@@ -7,22 +7,95 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { FiUser, FiMail, FiShield, FiActivity, FiEdit2, FiSave, FiX, FiCheckCircle, FiClock, FiLock, FiSmartphone } from 'react-icons/fi';
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateProfileForm(data) {
+  const name = (data?.name || '').trim();
+  const email = (data?.email || '').trim();
+  const errors = {};
+
+  if (!name) {
+    errors.name = 'Full name is required.';
+  }
+
+  if (!email) {
+    errors.email = 'Email address is required.';
+  } else if (!EMAIL_PATTERN.test(email)) {
+    errors.email = 'Please enter a valid email address.';
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+    sanitized: { name, email },
+  };
+}
+
 export default function Profile() {
   const { user, updateUser } = useAuth();
   const { showToast } = useToast();
-  
+  const isMountedRef = useRef(true);
+  const isSavingRef = useRef(false);
+
   const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errors, setErrors] = useState({});
   const [formData, setFormData] = useState({
     name: user?.name || 'Demo User',
     email: user?.email || 'demo@cybershield.test',
   });
 
-  const handleSave = () => {
-    if (updateUser) {
-      updateUser(formData);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      isSavingRef.current = false;
+    };
+  }, []);
+
+  const handleFieldChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (errors[field]) {
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
     }
-    setIsEditing(false);
-    showToast('Profile updated successfully', 'success');
+  };
+
+  const handleSave = async (e) => {
+    if (e) e.preventDefault();
+    if (!isEditing || isSavingRef.current || isSaving) return;
+
+    const { isValid, errors: validationErrors, sanitized } = validateProfileForm(formData);
+    if (!isValid) {
+      setErrors(validationErrors);
+      showToast('Please fix the highlighted profile fields.', 'error');
+      return;
+    }
+
+    isSavingRef.current = true;
+    setIsSaving(true);
+    setErrors({});
+
+    try {
+      if (updateUser) {
+        await Promise.resolve(updateUser(sanitized));
+      }
+      if (!isMountedRef.current) return;
+      setFormData(sanitized);
+      setIsEditing(false);
+      showToast('Profile updated successfully', 'success');
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      showToast(err?.message || 'Failed to update profile. Please try again.', 'error');
+    } finally {
+      isSavingRef.current = false;
+      if (isMountedRef.current) {
+        setIsSaving(false);
+      }
+    }
   };
 
   const handleCancel = () => {
@@ -30,6 +103,7 @@ export default function Profile() {
       name: user?.name || 'Demo User',
       email: user?.email || 'demo@cybershield.test',
     });
+    setErrors({});
     setIsEditing(false);
   };
 
@@ -102,41 +176,51 @@ export default function Profile() {
         {/* Right Column: Edit Profile & Activity */}
         <div className="lg:col-span-2 space-y-6">
           <Card className="p-6 border-border">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-border">
-              <h3 className="text-lg font-medium text-text-primary">Account Information</h3>
-              {!isEditing ? (
-                <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
-                  <FiEdit2 className="mr-2" size={14} /> Edit Profile
-                </Button>
-              ) : (
-                <div className="flex gap-2 w-full sm:w-auto">
-                  <Button variant="ghost" size="sm" onClick={handleCancel} className="flex-1 sm:flex-none">
-                    <FiX className="mr-2" size={14} /> Cancel
+            <form onSubmit={handleSave} noValidate aria-label="Account Information Form">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-border">
+                <h3 className="text-lg font-medium text-text-primary">Account Information</h3>
+                {!isEditing ? (
+                  <Button type="button" variant="outline" size="sm" onClick={() => setIsEditing(true)}>
+                    <FiEdit2 className="mr-2" size={14} /> Edit Profile
                   </Button>
-                  <Button variant="primary" size="sm" onClick={handleSave} className="flex-1 sm:flex-none">
-                    <FiSave className="mr-2" size={14} /> Save Changes
-                  </Button>
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div className="flex gap-2 w-full sm:w-auto">
+                    <Button type="button" variant="ghost" size="sm" onClick={handleCancel} disabled={isSaving} className="flex-1 sm:flex-none">
+                      <FiX className="mr-2" size={14} /> Cancel
+                    </Button>
+                    <Button type="submit" variant="primary" size="sm" disabled={isSaving} className="flex-1 sm:flex-none">
+                      <FiSave className="mr-2" size={14} /> {isSaving ? 'Saving...' : 'Save Changes'}
+                    </Button>
+                  </div>
+                )}
+              </div>
 
-            <div className="space-y-5 max-w-md">
-              <Input 
-                label="Full Name" 
-                icon={FiUser} 
-                value={formData.name} 
-                onChange={(e) => setFormData({...formData, name: e.target.value})}
-                disabled={!isEditing}
-              />
-              <Input 
-                label="Email Address" 
-                type="email"
-                icon={FiMail} 
-                value={formData.email} 
-                onChange={(e) => setFormData({...formData, email: e.target.value})}
-                disabled={!isEditing}
-              />
-            </div>
+              <div className="space-y-5 max-w-md">
+                <Input 
+                  id="profile-name"
+                  name="name"
+                  label="Full Name" 
+                  icon={FiUser} 
+                  value={formData.name} 
+                  onChange={(e) => handleFieldChange('name', e.target.value)}
+                  error={errors.name}
+                  disabled={!isEditing || isSaving}
+                  required
+                />
+                <Input 
+                  id="profile-email"
+                  name="email"
+                  label="Email Address" 
+                  type="email"
+                  icon={FiMail} 
+                  value={formData.email} 
+                  onChange={(e) => handleFieldChange('email', e.target.value)}
+                  error={errors.email}
+                  disabled={!isEditing || isSaving}
+                  required
+                />
+              </div>
+            </form>
           </Card>
 
           <Card className="p-6 border-border">

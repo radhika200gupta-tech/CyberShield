@@ -58,15 +58,24 @@ export function AuthProvider({ children }) {
   };
 
   const updateUser = (data) => {
-    if (!user) return;
-    const updatedUser = { ...user, ...data };
-    
-    if (data.name) {
-      updatedUser.avatarInitials = getAvatarInitials(data.name);
+    if (!user) return null;
+    const sanitized = { ...data };
+    if (typeof sanitized.name === 'string') {
+      sanitized.name = sanitized.name.trim();
     }
-    
+    if (typeof sanitized.email === 'string') {
+      sanitized.email = sanitized.email.trim();
+    }
+
+    const updatedUser = { ...user, ...sanitized };
+
+    if (updatedUser.name) {
+      updatedUser.avatarInitials = getAvatarInitials(updatedUser.name);
+    }
+
     localStorage.setItem('cybershield-user', JSON.stringify(updatedUser));
     setUser(updatedUser);
+    return updatedUser;
   };
 
   const resetPassword = async ({ email }) => {
