@@ -493,61 +493,61 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     limitations: 'Valid syntax and routing configuration confirm structure, but do not guarantee individual recipient mailbox acceptance.'
   });
 
-  // Service 5: Google / Google Workspace
+  // Service 5: Google / Google Workspace (Local consumer-domain heuristic — no browser DNS MX query)
   if (domainInfo.providerType === 'google') {
     services.push({
       id: 'google',
       name: 'Google / Gmail Ecosystem',
       category: 'Consumer & Workspace',
       status: 'POSSIBLE_MATCH',
-      evidence: `Domain ${domain} routes to Google mail infrastructure`,
-      timestamp: 'Active DNS',
+      evidence: `Domain "${domain}" matches known Google consumer mail domain list (heuristic only; no live DNS/MX query performed)`,
+      timestamp: 'Domain Heuristic',
       profileUrl: 'https://workspace.google.com',
       sourceType: 'local_analysis',
-      explanation: 'Domain MX configuration confirms that mail for this address is processed by Google servers.',
-      limitations: 'Google does not expose an unauthenticated API to confirm whether an individual consumer or workspace mailbox is currently active.'
+      explanation: 'Domain matches Google consumer mail routing heuristics locally. No live DNS MX or mailbox check was executed.',
+      limitations: 'Google does not expose an unauthenticated API to confirm whether an individual consumer or workspace mailbox exists or is active.'
     });
   } else {
     services.push({
       id: 'google',
       name: 'Google / Gmail Ecosystem',
       category: 'Consumer & Workspace',
-      status: 'NO_MATCH',
-      evidence: `Domain ${domain} does not route to Google MX`,
-      timestamp: 'Current Verification',
+      status: 'UNKNOWN',
+      evidence: `Domain "${domain}" is not on the local Google consumer domain list; live MX lookup requires a DNS resolver`,
+      timestamp: 'Not Checked',
       profileUrl: 'https://workspace.google.com',
       sourceType: 'local_analysis',
-      explanation: 'Domain MX records are not delegated to Google Workspace or Gmail infrastructure.',
-      limitations: 'User could still have created a personal Google account using an external email address.'
+      explanation: 'Custom and enterprise domains can host mail on Google Workspace without matching consumer domain names. DNS MX routing was not queried in-browser.',
+      limitations: 'Browser-side lookup cannot query DNS MX records directly; this status is inconclusive rather than negative.'
     });
   }
 
-  // Service 6: Microsoft 365 / Entra ID
+  // Service 6: Microsoft 365 / Entra ID (Local consumer-domain heuristic — no browser DNS MX query)
   if (domainInfo.providerType === 'microsoft') {
     services.push({
       id: 'microsoft',
       name: 'Microsoft 365 / Entra ID',
       category: 'Enterprise Productivity',
-      status: 'CONFIRMED',
-      evidence: `Domain ${domain} routes to Microsoft Outlook Protection infrastructure`,
-      timestamp: 'Active DNS',
+      status: 'POSSIBLE_MATCH',
+      evidence: `Domain "${domain}" matches known Microsoft consumer mail domain list (heuristic only; no live DNS/MX or tenant query performed)`,
+      timestamp: 'Domain Heuristic',
       profileUrl: 'https://www.microsoft.com/microsoft-365',
       sourceType: 'local_analysis',
-      explanation: 'Domain MX and SPF records confirm legitimate enterprise Microsoft 365 deployment.',
-      limitations: 'Proves organization tenant deployment. Individual mailbox status requires tenant admin privileges.'
+      explanation: 'Domain matches Microsoft consumer mail heuristics locally (Outlook/Hotmail/Live/MSN). This does not verify an enterprise Microsoft 365 tenant or active mailbox.',
+      limitations: 'Proves consumer domain match only. Individual mailbox status and enterprise tenant federation require authenticated DNS/directory queries.'
     });
   } else {
     services.push({
       id: 'microsoft',
       name: 'Microsoft 365 / Entra ID',
       category: 'Enterprise Productivity',
-      status: 'NO_MATCH',
-      evidence: `No Microsoft tenant records associated with ${domain}`,
-      timestamp: 'Current Verification',
+      status: 'UNKNOWN',
+      evidence: `Domain "${domain}" is not on the local Microsoft consumer domain list; Microsoft 365 tenant/MX routing was not queried`,
+      timestamp: 'Not Checked',
       profileUrl: 'https://www.microsoft.com/microsoft-365',
       sourceType: 'local_analysis',
-      explanation: 'Domain lookup indicates no active Microsoft 365 MX routing.',
-      limitations: 'A personal consumer Microsoft account could theoretically exist.'
+      explanation: 'Custom domains may still use Microsoft 365 / Exchange Online. Because browser-side checks do not run DNS MX queries, tenant status is inconclusive.',
+      limitations: 'A custom domain or personal consumer Microsoft account cannot be ruled out without live DNS or authenticated directory lookup.'
     });
   }
 

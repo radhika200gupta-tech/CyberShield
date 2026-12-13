@@ -44,7 +44,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'CONFIRMED',
         sourceType: 'demo',
         evidence: 'Public avatar image and profile record verified for hash 4f8a...9c2e',
-        timestamp: 'Verified Live',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://gravatar.com',
         avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
         explanation: 'Gravatar enables universal avatars by computing an MD5 hash of user emails. An HTTP 200 avatar response confirms an active account registered under this exact address.',
@@ -82,7 +82,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'CONFIRMED',
         sourceType: 'demo',
         evidence: 'Canonical enterprise syntax on custom domain cloudforge.io (Google Workspace MX)',
-        timestamp: 'Active DNS',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://whois.domaintools.com/cloudforge.io',
         explanation: 'Standard corporate email formatting without subaddressing tags. Domain federates to Google enterprise cloud.',
         limitations: 'Valid domain MX confirms organizational email infrastructure, but does not guarantee the specific user mailbox exists.'
@@ -94,7 +94,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'CONFIRMED',
         sourceType: 'demo',
         evidence: 'Domain cloudforge.io DNS MX records delegate mail processing to Google Workspace',
-        timestamp: 'Active DNS Record',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://workspace.google.com',
         explanation: 'Domain MX evaluation confirms active organization tenant configuration on Google cloud infrastructure.',
         limitations: 'Proves the organization domain uses Google Workspace, but individual mailbox status is not publicly queryable without admin directory API tokens.'
@@ -106,7 +106,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No Microsoft tenant or Azure AD federation records associated with cloudforge.io',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://www.microsoft.com/microsoft-365',
         explanation: 'Domain lookup reveals no active Microsoft 365 tenant or federated namespace authority.',
         limitations: 'Confirms domain is not an M365 tenant. Individual personal Microsoft accounts created with this address could theoretically exist in consumer space.'
@@ -220,7 +220,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'CONFIRMED',
         sourceType: 'demo',
         evidence: 'Domain cybercorp-global.com verified as active Microsoft 365 Exchange Online tenant',
-        timestamp: 'Active DNS Record',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://www.microsoft.com/microsoft-365',
         explanation: 'Domain MX and SPF records confirm legitimate enterprise Microsoft 365 deployment.',
         limitations: 'Proves domain tenant configuration. Individual mailbox existence within the tenant requires internal corporate directory access.'
@@ -232,7 +232,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'CONFIRMED',
         sourceType: 'demo',
         evidence: 'High-reputation corporate domain; Microsoft Exchange Online MX routing',
-        timestamp: 'Active DNS',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://whois.domaintools.com/cybercorp-global.com',
         explanation: 'Executive role mailbox on custom enterprise domain with strict SPF/DKIM policies.',
         limitations: 'Enterprise access controls prevent external unauthenticated verification of internal aliases.'
@@ -244,7 +244,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No Gravatar avatar registered for computed email hash',
-        timestamp: 'Verified Live',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://gravatar.com',
         explanation: 'No public Gravatar profile exists. Common for corporate personnel who do not participate in blogging or open CMS platforms.',
         limitations: 'Absence of Gravatar does not imply the email is invalid; it simply indicates no registration with Automattic services.'
@@ -256,7 +256,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No public keys matching this address found on keys.openpgp.org',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://keys.openpgp.org/search?q=cfo%40cybercorp-global.com',
         explanation: 'The individual has not published an OpenPGP public key to standard public registries.',
         limitations: 'Enterprise organizations often use internal S/MIME certificates rather than public PGP keyservers.'
@@ -268,7 +268,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No public commits or repositories associated with this corporate address',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://github.com',
         explanation: 'Expected for financial and executive roles without software engineering activities.',
         limitations: 'User may have a personal GitHub account registered under a private personal address.'
@@ -350,7 +350,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No Gravatar profile associated with this burner address',
-        timestamp: 'Verified Live',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://gravatar.com',
         explanation: 'Disposable emails are rarely registered with long-term identity services.',
         limitations: 'None.'
@@ -362,7 +362,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No cryptographic key registered',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://keys.openpgp.org/search?q=anon89410%40mailinator.com',
         explanation: 'Disposable accounts do not establish long-term cryptographic identities.',
         limitations: 'None.'
@@ -374,7 +374,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No public GitHub activity',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://github.com',
         explanation: 'GitHub restricts registration from known disposable mail domains.',
         limitations: 'None.'
@@ -386,7 +386,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'Domain is a known throwaway inbox provider, not a Google tenant',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://workspace.google.com',
         explanation: 'Mailinator is a free, public, unauthenticated inbox pool.',
         limitations: 'None.'
@@ -437,7 +437,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'POSSIBLE_MATCH',
         sourceType: 'demo',
         evidence: 'Valid format within @gmail.com namespace; routed to Google consumer MX',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://workspace.google.com',
         explanation: 'Standard Gmail address syntax. Google does not publish an unauthenticated directory of individual consumer inboxes.',
         limitations: 'Namespace validity does not confirm whether this specific username is active, deleted, or reserved.'
@@ -461,7 +461,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No Gravatar avatar registered for computed email hash',
-        timestamp: 'Verified Live',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://gravatar.com',
         explanation: 'User has not created a Gravatar profile or associated an avatar with this address.',
         limitations: 'Many regular Gmail users do not utilize Gravatar.'
@@ -473,7 +473,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No PGP key published to keys.openpgp.org',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://keys.openpgp.org/search?q=alex.morgan92%40gmail.com',
         explanation: 'No public encryption keys found in keys.openpgp.org directory.',
         limitations: 'Normal for general consumer email addresses.'
@@ -485,7 +485,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No public GitHub commit records found for this address',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://github.com',
         explanation: 'No open-source contributions detected under this email.',
         limitations: 'User may not be a developer or may use a GitHub no-reply private email.'
@@ -560,7 +560,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'POSSIBLE_MATCH',
         sourceType: 'demo',
         evidence: 'Root mailbox alex.morgan92 in @gmail.com namespace; routed to Google consumer MX',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://workspace.google.com',
         explanation: 'Google natively supports plus-addressing for Gmail consumer accounts.',
         limitations: 'Does not indicate if the recipient has configured specific inbox filter rules for +security.'
@@ -572,7 +572,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'MD5 hash of tagged string does not match any registered avatar',
-        timestamp: 'Verified Live',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://gravatar.com',
         explanation: 'Gravatar hashes the full input string. Subaddressed aliases rarely have direct Gravatar mappings.',
         limitations: 'Investigator should check the base address alex.morgan92@gmail.com separately.'
@@ -584,7 +584,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No public keys matching tagged alias on keys.openpgp.org',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://keys.openpgp.org',
         explanation: 'PGP keys are typically published for the canonical root email rather than disposable aliases.',
         limitations: 'None.'
@@ -596,7 +596,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'NO_MATCH',
         sourceType: 'demo',
         evidence: 'No public GitHub profiles match tagged alias',
-        timestamp: 'Current Verification',
+        timestamp: 'Demo Scenario',
         profileUrl: 'https://github.com',
         explanation: 'Developers generally configure their canonical primary address or a private noreply email.',
         limitations: 'None.'

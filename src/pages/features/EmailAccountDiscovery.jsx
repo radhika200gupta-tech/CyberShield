@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { 
-  FiSearch, FiMail, FiShield 
+  FiSearch, FiMail, FiShield, FiRefreshCw 
 } from 'react-icons/fi';
 import Button from '../../components/common/Button';
 import PageHeader from '../../components/common/PageHeader';
@@ -9,7 +9,7 @@ import SearchArea from '../../components/security/email-discovery/SearchArea';
 import CompactSummary from '../../components/security/email-discovery/CompactSummary';
 import ServiceCard from '../../components/security/email-discovery/ServiceCard';
 import CompactExposureAndProfiles from '../../components/security/email-discovery/CompactExposureAndProfiles';
-import { discoverEmailFootprint } from '../../services/emailDiscoveryService';
+import { discoverEmailFootprint, validateEmailAddress } from '../../services/emailDiscoveryService';
 import { ROUTES } from '../../constants/routes';
 
 export default function EmailAccountDiscovery() {
@@ -20,39 +20,76 @@ export default function EmailAccountDiscovery() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState(null);
   const [serviceFilter, setServiceFilter] = useState('ALL');
+  const [lastQuery, setLastQuery] = useState(null);
+
+  const isMountedRef = useRef(true);
+  const handledAutoQueryRef = useRef(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleAnalyze = useCallback(async (emailToScan, options = {}) => {
+    const trimmed = (emailToScan || '').trim();
+    if (!options.isSample) {
+      const validation = validateEmailAddress(trimmed);
+      if (!validation.valid) {
+        setError(validation.error);
+        setDiscoveryData(null);
+        return;
+      }
+    }
+
+    setLastQuery({ email: trimmed, options });
     setIsAnalyzing(true);
     setError(null);
 
     try {
-      const result = await discoverEmailFootprint(emailToScan, options);
+      const result = await discoverEmailFootprint(trimmed, options);
+      if (!isMountedRef.current) return;
       setDiscoveryData(result);
       setServiceFilter('ALL');
     } catch (err) {
+      if (!isMountedRef.current) return;
       setError(err.message || 'An error occurred during discovery lookup.');
     } finally {
-      setIsAnalyzing(false);
+      if (isMountedRef.current) {
+        setIsAnalyzing(false);
+      }
     }
   }, []);
 
-  // Auto-analyze if navigated from Email Forensics with ?email= or state.email
+  const handleRetry = useCallback(() => {
+    if (!lastQuery || isAnalyzing) return;
+    handleAnalyze(lastQuery.email, lastQuery.options);
+  }, [lastQuery, isAnalyzing, handleAnalyze]);
+
+  // Auto-analyze once per distinct ?email= or location.state.email navigation
   useEffect(() => {
     const searchParams = new URLSearchParams(location.search);
     const targetEmail = searchParams.get('email') || location.state?.email;
+    const queryKey = targetEmail ? `${location.search}|${location.state?.email || ''}` : null;
 
-    if (targetEmail && !discoveryData && !isAnalyzing) {
+    if (targetEmail && queryKey && handledAutoQueryRef.current !== queryKey) {
+      handledAutoQueryRef.current = queryKey;
       const timer = setTimeout(() => {
         handleAnalyze(targetEmail, { isSample: false });
       }, 50);
       return () => clearTimeout(timer);
     }
-  }, [location, discoveryData, isAnalyzing, handleAnalyze]);
+  }, [location.search, location.state, handleAnalyze]);
 
   const handleReset = () => {
     setDiscoveryData(null);
     setError(null);
     setServiceFilter('ALL');
+    setLastQuery(null);
+    if (location.search || location.state?.email) {
+      navigate(ROUTES.EMAIL_DISCOVERY, { replace: true, state: {} });
+    }
   };
 
   const handlePrint = () => {
@@ -67,13 +104,18 @@ export default function EmailAccountDiscovery() {
     if (serviceFilter === 'POSSIBLE') return s.status === 'POSSIBLE_MATCH';
     if (serviceFilter === 'UNAVAILABLE') return s.status === 'UNAVAILABLE';
     if (serviceFilter === 'NO_MATCH') return s.status === 'NO_MATCH';
+    if (serviceFilter === 'UNKNOWN') return s.status === 'UNKNOWN' || s.status === 'INCONCLUSIVE';
     return true;
   });
 
   const confirmedCount = allServices.filter(s => s.status === 'CONFIRMED').length;
   const possibleCount = allServices.filter(s => s.status === 'POSSIBLE_MATCH').length;
   const noMatchCount = allServices.filter(s => s.status === 'NO_MATCH').length;
+  const unknownCount = allServices.filter(s => s.status === 'UNKNOWN' || s.status === 'INCONCLUSIVE').length;
   const unavailableCount = allServices.filter(s => s.status === 'UNAVAILABLE').length;
+  const hasUnavailableLiveChecks = !discoveryData?.isSample && allServices.some(
+    (s) => (s.id === 'gravatar' || s.id === 'openpgp' || s.id === 'github') && (s.status === 'UNAVAILABLE' || s.status === 'UNKNOWN')
+  );
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto w-full min-w-0 pb-12 animate-fade-in text-text-primary">
@@ -102,9 +144,11 @@ export default function EmailAccountDiscovery() {
       <SearchArea
         onAnalyze={handleAnalyze}
         onReset={handleReset}
+        onRetry={handleRetry}
+        canRetry={Boolean(lastQuery)}
         isAnalyzing={isAnalyzing}
         error={error}
-        initialEmail={discoveryData?.email || ''}
+        initialEmail={discoveryData?.email || lastQuery?.email || ''}
       />
 
       {/* 3. INVESTIGATION RESULTS WORKSPACE */}
@@ -183,6 +227,19 @@ export default function EmailAccountDiscovery() {
                     No Match ({noMatchCount})
                   </button>
                 )}
+                {unknownCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setServiceFilter('UNKNOWN')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-mono font-medium transition-colors cursor-pointer ${
+                      serviceFilter === 'UNKNOWN'
+                        ? 'bg-zinc-600 text-white font-semibold'
+                        : 'bg-zinc-500/10 border border-zinc-500/30 text-zinc-400 hover:bg-zinc-500/20'
+                    }`}
+                  >
+                    Not Checked ({unknownCount})
+                  </button>
+                )}
                 {unavailableCount > 0 && (
                   <button
                     type="button"
@@ -198,6 +255,21 @@ export default function EmailAccountDiscovery() {
                 )}
               </div>
             </div>
+
+            {hasUnavailableLiveChecks && (
+              <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-300">
+                <span>One or more live directory checks timed out or hit an unauthenticated rate limit.</span>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  disabled={isAnalyzing}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 font-mono cursor-pointer disabled:opacity-50"
+                >
+                  <FiRefreshCw size={12} />
+                  <span>Retry Live Checks</span>
+                </button>
+              </div>
+            )}
 
             {/* Grid of Clean Service Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -240,6 +312,22 @@ export default function EmailAccountDiscovery() {
       {/* 5. PRINT-ONLY INVESTIGATION REPORT */}
       {discoveryData && (
         <div id="email-discovery-print-report" className="hidden print:block p-8 bg-white text-slate-900 font-sans text-xs">
+          <style dangerouslySetInnerHTML={{ __html: `
+            @media print {
+              body * { visibility: hidden !important; }
+              #email-discovery-print-report, #email-discovery-print-report * { visibility: visible !important; }
+              #email-discovery-print-report {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                display: block !important;
+                background: #ffffff !important;
+                color: #0f172a !important;
+                z-index: 999999 !important;
+              }
+            }
+          `}} />
           <div className="border-b-2 border-slate-900 pb-3 mb-4 flex justify-between items-end">
             <div>
               <h1 className="text-xl font-bold uppercase tracking-wider text-slate-900">

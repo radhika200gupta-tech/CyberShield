@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { 
   FiCheckCircle, FiXCircle, FiAlertCircle, FiHelpCircle, 
-  FiShield, FiInfo, FiChevronDown, FiChevronUp, FiLock, FiAlertTriangle
+  FiShield, FiChevronDown, FiChevronUp, FiLock, FiAlertTriangle
 } from 'react-icons/fi';
 
 /**
@@ -50,7 +50,7 @@ function getStatusBadge(status) {
   }
 }
 
-export default function AuthenticationResultsCard({ authentication, parsedEmail }) {
+export default function AuthenticationResultsCard({ authentication }) {
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
 
   if (!authentication) return null;

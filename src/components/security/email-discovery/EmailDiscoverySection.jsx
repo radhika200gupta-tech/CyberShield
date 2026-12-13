@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { 
   FiSearch, FiMail, FiChevronDown, FiChevronUp, 
   FiAlertCircle, FiRefreshCw, FiShield, FiCornerDownRight, FiKey, FiUser
@@ -20,8 +20,17 @@ export default function EmailDiscoverySection({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progressMsg, setProgressMsg] = useState('');
   const [error, setError] = useState(null);
-  const [serviceFilter, setServiceFilter] = useState('ALL'); // 'ALL' | 'FOUND' | 'NOT_FOUND' | 'UNAVAILABLE'
+  const [serviceFilter, setServiceFilter] = useState('ALL'); // 'ALL' | 'FOUND' | 'NOT_FOUND' | 'NOT_CHECKED' | 'UNAVAILABLE'
   const [isSectionOpen, setIsSectionOpen] = useState(true);
+  const [lastQuery, setLastQuery] = useState(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Synchronize state when initialEmail prop changes (e.g. user analyzes different headers)
   if (initialEmail !== prevInitialEmail) {
@@ -29,6 +38,7 @@ export default function EmailDiscoverySection({
     setEmailInput(initialEmail);
     setError(null);
     setDiscoveryData(null); // Reset results when a new email from headers is loaded
+    setLastQuery(null);
   }
 
   // Execute investigation
@@ -46,6 +56,7 @@ export default function EmailDiscoverySection({
       return;
     }
 
+    setLastQuery({ email: trimmed, options });
     setIsAnalyzing(true);
     setError(null);
     setProgressMsg('Initiating passive email footprint investigation...');
@@ -53,25 +64,37 @@ export default function EmailDiscoverySection({
     try {
       const result = await discoverEmailFootprint(trimmed, {
         ...options,
-        onProgress: (msg) => setProgressMsg(msg)
+        onProgress: (msg) => {
+          if (isMountedRef.current) setProgressMsg(msg);
+        }
       });
+      if (!isMountedRef.current) return;
       setDiscoveryData(result);
       setServiceFilter('ALL');
       if (onDiscoveryUpdate) {
         onDiscoveryUpdate(result);
       }
     } catch (err) {
+      if (!isMountedRef.current) return;
       setError(err.message || 'An error occurred during account discovery lookup.');
     } finally {
-      setIsAnalyzing(false);
-      setProgressMsg('');
+      if (isMountedRef.current) {
+        setIsAnalyzing(false);
+        setProgressMsg('');
+      }
     }
   }, [emailInput, onDiscoveryUpdate]);
+
+  const handleRetry = () => {
+    if (!lastQuery || isAnalyzing) return;
+    handleInvestigate(lastQuery.email, lastQuery.options);
+  };
 
   const handleReset = () => {
     setDiscoveryData(null);
     setError(null);
     setServiceFilter('ALL');
+    setLastQuery(null);
     if (onDiscoveryUpdate) {
       onDiscoveryUpdate(null);
     }
@@ -87,16 +110,19 @@ export default function EmailDiscoverySection({
   const filteredServices = allServices.filter((s) => {
     const isFound = s.status === 'CONFIRMED' || s.status === 'POSSIBLE_MATCH';
     const isNotFound = s.status === 'NO_MATCH';
+    const isNotChecked = s.status === 'UNKNOWN' || s.status === 'INCONCLUSIVE';
     const isUnavailable = s.status === 'UNAVAILABLE';
 
     if (serviceFilter === 'FOUND') return isFound;
     if (serviceFilter === 'NOT_FOUND') return isNotFound;
+    if (serviceFilter === 'NOT_CHECKED') return isNotChecked;
     if (serviceFilter === 'UNAVAILABLE') return isUnavailable;
     return true;
   });
 
   const foundCount = allServices.filter(s => s.status === 'CONFIRMED' || s.status === 'POSSIBLE_MATCH').length;
   const notFoundCount = allServices.filter(s => s.status === 'NO_MATCH').length;
+  const notCheckedCount = allServices.filter(s => s.status === 'UNKNOWN' || s.status === 'INCONCLUSIVE').length;
   const unavailableCount = allServices.filter(s => s.status === 'UNAVAILABLE').length;
 
   // Group filtered results by meaning (Requirement 4.B):
@@ -198,6 +224,7 @@ export default function EmailDiscoverySection({
 
           {/* Form Input + One Obvious Primary Button: Investigate Email (Requirement 3) */}
           <form 
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
               if (!isAnalyzing) handleInvestigate();
@@ -257,11 +284,24 @@ export default function EmailDiscoverySection({
             </div>
           </form>
 
-          {/* Validation or Error Alert */}
+          {/* Validation or Error Alert with Retry */}
           {error && (
-            <div className="p-3.5 rounded-lg border border-rose-500/30 bg-rose-500/10 flex items-start gap-2.5 text-xs sm:text-sm text-rose-400 animate-fade-in">
-              <FiAlertCircle className="shrink-0 mt-0.5" size={15} />
-              <span>{error}</span>
+            <div role="alert" className="p-3.5 rounded-lg border border-rose-500/30 bg-rose-500/10 flex flex-wrap items-center justify-between gap-2.5 text-xs sm:text-sm text-rose-400 animate-fade-in">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <FiAlertCircle className="shrink-0 mt-0.5" size={15} />
+                <span>{error}</span>
+              </div>
+              {lastQuery && (
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  disabled={isAnalyzing}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 text-xs font-mono font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <FiRefreshCw size={12} />
+                  <span>Retry</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -349,6 +389,20 @@ export default function EmailDiscoverySection({
                   >
                     Not found ({notFoundCount})
                   </button>
+
+                  {notCheckedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setServiceFilter('NOT_CHECKED')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                        serviceFilter === 'NOT_CHECKED'
+                          ? 'bg-zinc-600 text-white font-medium'
+                          : 'bg-zinc-500/10 border border-zinc-500/30 text-zinc-400 hover:bg-zinc-500/20'
+                      }`}
+                    >
+                      Not checked ({notCheckedCount})
+                    </button>
+                  )}
 
                   <button
                     type="button"

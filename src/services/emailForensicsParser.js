@@ -21,7 +21,7 @@ export function parseEmailAddress(rawString) {
   }
 
   const raw = rawString.trim();
-  let name = '';
+  let name;
   let address;
 
   // Case 1: Angle bracket format: "Display Name" <user@domain.com>
@@ -36,7 +36,8 @@ export function parseEmailAddress(rawString) {
       address = plainMatch[1].trim().toLowerCase();
       name = raw.replace(plainMatch[0], '').replace(/["'<>()]/g, '').trim();
     } else {
-      address = raw.toLowerCase();
+      address = '';
+      name = raw.replace(/["'<>()]/g, '').trim();
     }
   }
 
@@ -350,6 +351,7 @@ export function parseRawEmail(rawInput) {
   const allHeadersList = [];
   const receivedHeaders = [];
   const dkimSignatures = [];
+  const authResultsHeaders = [];
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -372,6 +374,8 @@ export function parseRawEmail(rawInput) {
         receivedHeaders.push(fieldValue);
       } else if (lowerKey === 'dkim-signature') {
         dkimSignatures.push(fieldValue);
+      } else if (lowerKey === 'authentication-results') {
+        authResultsHeaders.push(fieldValue);
       }
     }
   }
@@ -419,9 +423,23 @@ export function parseRawEmail(rawInput) {
     }
   }
 
-  // Step 8: Parse Authentication Results (SPF, DKIM, DMARC)
-  const authResultsRaw = headersMap['authentication-results'] || '';
+  // Step 8: Parse Authentication Results (SPF, DKIM, DMARC) across all Authentication-Results headers
+  const authResultsRaw = authResultsHeaders.join('\n') || headersMap['authentication-results'] || '';
   const authResults = parseAuthenticationResults(authResultsRaw);
+  if (authResultsHeaders.length > 1) {
+    for (const headerVal of authResultsHeaders) {
+      const parsed = parseAuthenticationResults(headerVal);
+      if (authResults.spf.status === 'NONE' && parsed.spf.status !== 'NONE') {
+        authResults.spf = parsed.spf;
+      }
+      if (authResults.dkim.status === 'NONE' && parsed.dkim.status !== 'NONE') {
+        authResults.dkim = parsed.dkim;
+      }
+      if (authResults.dmarc.status === 'NONE' && parsed.dmarc.status !== 'NONE') {
+        authResults.dmarc = parsed.dmarc;
+      }
+    }
+  }
 
   // If Received-SPF is present and auth-results did not have SPF, supplement it
   if (headersMap['received-spf'] && authResults.spf.status === 'NONE') {
