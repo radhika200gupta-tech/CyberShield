@@ -1,3 +1,4 @@
+
 /* global process */
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -19,6 +20,7 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+
     server: {
       proxy: {
         '/api/urlhaus-api': {
@@ -28,6 +30,16 @@ export default defineConfig(({ mode }) => {
           headers: env.URLHAUS_AUTH_KEY
             ? { 'Auth-Key': env.URLHAUS_AUTH_KEY }
             : {},
+        },
+
+        '/api/health': {
+          target: 'http://127.0.0.1:5000',
+          changeOrigin: true,
+        },
+
+        '/api/threat-lookup': {
+          target: 'http://127.0.0.1:5000',
+          changeOrigin: true,
         },
       },
     },

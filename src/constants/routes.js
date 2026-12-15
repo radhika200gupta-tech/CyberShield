@@ -105,6 +105,7 @@ export const SIDEBAR_SECTIONS = [
 
 export const SIDEBAR_LINKS = [
   { label: 'Dashboard', path: ROUTES.DASHBOARD, icon: 'grid' },
+  { label: 'Incident Command Center', path: ROUTES.INCIDENTS, icon: 'compass' },
   { label: 'Screenshot Phishing Analyzer', path: ROUTES.SCREENSHOT_ANALYZER, icon: 'camera' },
   { label: 'Visual Phishing Detection', path: ROUTES.VISUAL_PHISHING, icon: 'eye' },
   { label: 'Email Forensics Lab', path: ROUTES.EMAIL_FORENSICS, icon: 'mail' },
