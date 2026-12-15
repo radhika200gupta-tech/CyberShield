@@ -1,5 +1,17 @@
-import { useState } from "react";
-import { FiShield, FiAlertTriangle, FiSearch, FiAlertOctagon } from "react-icons/fi";
+import { useState, useEffect, useRef } from "react";
+import {
+  FiShield,
+  FiAlertTriangle,
+  FiSearch,
+  FiAlertOctagon,
+  FiGlobe,
+  FiRefreshCw,
+  FiExternalLink,
+  FiUser,
+  FiCalendar,
+  FiAlertCircle,
+  FiInbox,
+} from "react-icons/fi";
 import {
   AreaChart,
   Area,
@@ -11,6 +23,85 @@ import {
 import PageHeader from "../../components/common/PageHeader";
 import Card from "../../components/common/Card";
 import Button from "../../components/common/Button";
+import Loader from "../../components/common/Loader";
+import { formatDate } from "../../utils/formatters";
+
+// Public Hacker News Algolia REST API endpoint for latest cybersecurity stories
+const CYBERSECURITY_NEWS_API_URL =
+  "https://hn.algolia.com/api/v1/search_by_date?query=cybersecurity&tags=story";
+const NEWS_DISPLAY_COUNT = 8;
+
+// Build a stable unique key for each article to prevent duplicates
+function getArticleKey(article) {
+  if (article?.objectID) return String(article.objectID);
+  const rawTitle = (article?.title || article?.story_title || "").trim().toLowerCase();
+  const rawUrl = (article?.url || article?.story_url || "").trim().toLowerCase();
+  return `${rawTitle}|${rawUrl}`;
+}
+
+// Sort stories newest-first and remove duplicates by ID, URL, or title
+function deduplicateAndSortNews(hits) {
+  if (!Array.isArray(hits)) return [];
+
+  const sorted = [...hits].sort((a, b) => {
+    const timeA = a?.created_at_i ?? (a?.created_at ? Date.parse(a.created_at) / 1000 : 0);
+    const timeB = b?.created_at_i ?? (b?.created_at ? Date.parse(b.created_at) / 1000 : 0);
+    return timeB - timeA;
+  });
+
+  const seenIds = new Set();
+  const seenUrls = new Set();
+  const seenTitles = new Set();
+
+  return sorted.filter((item) => {
+    if (!item) return false;
+
+    const id = item.objectID ? String(item.objectID) : "";
+    const url = (item.url || item.story_url || "").trim().toLowerCase().replace(/\/+$/, "");
+    const title = (item.title || item.story_title || "").trim().toLowerCase();
+
+    if (!title && !url) return false;
+    if (id && seenIds.has(id)) return false;
+    if (url && seenUrls.has(url)) return false;
+    if (title && seenTitles.has(title)) return false;
+
+    if (id) seenIds.add(id);
+    if (url) seenUrls.add(url);
+    if (title) seenTitles.add(title);
+    return true;
+  });
+}
+
+// Pick the latest unique articles while avoiding repeating already-shown ones on Refresh
+function selectNextNewsBatch(uniqueArticles, shownIds) {
+  if (uniqueArticles.length === 0) return [];
+
+  const unseen = uniqueArticles.filter((item) => !shownIds.has(getArticleKey(item)));
+
+  if (unseen.length >= NEWS_DISPLAY_COUNT) {
+    const batch = unseen.slice(0, NEWS_DISPLAY_COUNT);
+    batch.forEach((item) => shownIds.add(getArticleKey(item)));
+    return batch;
+  }
+
+  // Fewer than NEWS_DISPLAY_COUNT unseen articles remain: show unseen ones first,
+  // reset tracking, and fill any remaining slots from the newest articles without duplicates
+  const batch = [...unseen];
+  const batchKeys = new Set(batch.map(getArticleKey));
+  shownIds.clear();
+
+  for (const item of uniqueArticles) {
+    if (batch.length >= NEWS_DISPLAY_COUNT) break;
+    const key = getArticleKey(item);
+    if (!batchKeys.has(key)) {
+      batch.push(item);
+      batchKeys.add(key);
+    }
+  }
+
+  batch.forEach((item) => shownIds.add(getArticleKey(item)));
+  return batch;
+}
 
 const initialWeeklyData = [
   { day: "Mon", threats: 2 },
@@ -43,6 +134,75 @@ export default function SecurityCommandCenter() {
       return [];
     }
   });
+
+  // Cybersecurity News REST API states
+  const [news, setNews] = useState([]);
+  const [isLoadingNews, setIsLoadingNews] = useState(true);
+  const [newsError, setNewsError] = useState(null);
+  // Incrementing this counter triggers useEffect to re-fetch news on Refresh/Retry
+  const [newsRetryCount, setNewsRetryCount] = useState(0);
+  // Track displayed article keys across refreshes so Refresh avoids repeating the same articles
+  const shownArticleIdsRef = useRef(new Set());
+
+  // Fetch cybersecurity news on mount and whenever the user clicks Refresh or Retry
+  useEffect(() => {
+    // AbortController cancels the in-flight fetch request if the component unmounts
+    const controller = new AbortController();
+
+    const fetchCybersecurityNews = async () => {
+      setIsLoadingNews(true);
+      setNewsError(null);
+
+      try {
+        // Call the public REST API using fetch() with async/await, GET method, and no-store cache
+        const response = await fetch(CYBERSECURITY_NEWS_API_URL, {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        // Handle HTTP errors (e.g., 404, 500) explicitly
+        if (!response.ok) {
+          throw new Error(`Failed to fetch cybersecurity news (HTTP ${response.status})`);
+        }
+
+        const data = await response.json();
+
+        // Deduplicate, sort newest-first, and select the next batch of latest unique stories
+        const uniqueArticles = deduplicateAndSortNews(data?.hits);
+        const articlesToDisplay = selectNextNewsBatch(
+          uniqueArticles,
+          shownArticleIdsRef.current
+        );
+        setNews(articlesToDisplay);
+      } catch (error) {
+        // Ignore AbortError caused by unmount cleanup or a new retry/refresh request
+        if (error.name === "AbortError") {
+          return;
+        }
+        setNewsError(
+          error.message || "Unable to load cybersecurity news right now. Please try again."
+        );
+      } finally {
+        // Avoid updating loading state if this request was already aborted
+        if (!controller.signal.aborted) {
+          setIsLoadingNews(false);
+        }
+      }
+    };
+
+    fetchCybersecurityNews();
+
+    // Cleanup function: abort pending API request when component unmounts
+    return () => {
+      controller.abort();
+    };
+  }, [newsRetryCount]);
+
+  // Trigger a fresh API request when the user clicks Refresh or Retry
+  const handleRetryNews = () => {
+    setNewsRetryCount((prev) => prev + 1);
+  };
 
   // Command Scanner
   const detectCommand = () => {
@@ -450,6 +610,168 @@ export default function SecurityCommandCenter() {
             </div>
           )}
         </div>
+
+        {/* Cybersecurity News Section */}
+        <Card as="section" className="shadow-sm" aria-label="Cybersecurity News">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
+                <FiGlobe size={20} />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-text-primary">
+                  Cybersecurity News
+                </h2>
+                <p className="text-xs text-text-secondary">
+                  Latest cybersecurity stories and security updates
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 self-start sm:self-auto">
+              {!isLoadingNews && !newsError && news.length > 0 && (
+                <span className="rounded-lg border border-border bg-bg px-3 py-1.5 text-xs text-text-secondary">
+                  {news.length} {news.length === 1 ? "article" : "articles"}
+                </span>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                icon={FiRefreshCw}
+                onClick={handleRetryNews}
+                isLoading={isLoadingNews}
+                aria-label="Refresh cybersecurity news"
+              >
+                Refresh
+              </Button>
+            </div>
+          </div>
+
+          {/* 1. Loading State */}
+          {isLoadingNews && (
+            <div className="mt-6 rounded-2xl border border-dashed border-border p-10 text-center">
+              <Loader size="md" label="Loading latest cybersecurity news..." />
+            </div>
+          )}
+
+          {/* 2. Error State */}
+          {!isLoadingNews && newsError && (
+            <div
+              className="mt-6 rounded-2xl border border-danger/30 bg-danger/10 p-6 text-center"
+              role="alert"
+            >
+              <FiAlertCircle className="mx-auto text-danger" size={28} />
+              <p className="mt-3 text-sm font-semibold text-text-primary">
+                Unable to fetch cybersecurity news
+              </p>
+              <p className="mt-1 text-xs text-text-secondary">{newsError}</p>
+              <div className="mt-4 flex justify-center">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon={FiRefreshCw}
+                  onClick={handleRetryNews}
+                >
+                  Retry
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* 3. Empty State */}
+          {!isLoadingNews && !newsError && news.length === 0 && (
+            <div className="mt-6 rounded-2xl border border-dashed border-border p-8 text-center">
+              <FiInbox className="mx-auto text-text-muted" size={28} />
+              <p className="mt-3 text-sm font-medium text-text-primary">
+                No cybersecurity news available right now.
+              </p>
+              <p className="mt-1 text-xs text-text-secondary">
+                Try refreshing to check for new cybersecurity stories.
+              </p>
+              <div className="mt-4 flex justify-center">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon={FiRefreshCw}
+                  onClick={handleRetryNews}
+                >
+                  Retry
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* 4. Success State */}
+          {!isLoadingNews && !newsError && news.length > 0 && (
+            <div className="mt-5 grid gap-4 grid-cols-1 md:grid-cols-2">
+              {news.map((article, index) => {
+                const title =
+                  article.title || article.story_title || "Untitled Cybersecurity Article";
+                const articleUrl =
+                  article.url ||
+                  article.story_url ||
+                  (article.objectID
+                    ? `https://news.ycombinator.com/item?id=${article.objectID}`
+                    : "https://news.ycombinator.com");
+                const author = article.author || "Unknown";
+                const formattedDate = article.created_at
+                  ? formatDate(article.created_at)
+                  : "Unknown date";
+
+                let sourceHost = "news.ycombinator.com";
+                try {
+                  sourceHost = new URL(articleUrl).hostname.replace(/^www\./, "");
+                } catch {
+                  // Fallback to default host label if URL parsing fails
+                }
+
+                return (
+                  <article
+                    key={article.objectID || `${title}-${index}`}
+                    className="rounded-xl border border-border bg-bg p-4 transition hover:border-border-hover flex flex-col justify-between gap-3 min-w-0"
+                  >
+                    <div className="space-y-2 min-w-0">
+                      <a
+                        href={articleUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block text-sm font-semibold text-text-primary hover:text-accent transition-colors leading-snug break-words"
+                      >
+                        {title}
+                      </a>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-secondary">
+                        <span className="inline-flex items-center gap-1.5">
+                          <FiUser size={12} className="text-primary shrink-0" />
+                          <span className="truncate">{author}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <FiCalendar size={12} className="text-accent shrink-0" />
+                          <span>{formattedDate}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-mono text-text-muted truncate">
+                        {sourceHost}
+                      </span>
+                      <a
+                        href={articleUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:text-primary transition-colors shrink-0"
+                      >
+                        Read Article
+                        <FiExternalLink size={13} />
+                      </a>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </Card>
       </div>
     </div>
   );
