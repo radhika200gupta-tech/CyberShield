@@ -2,7 +2,7 @@ import {
   FiCheckCircle, FiShield, FiSliders, FiAlertOctagon 
 } from 'react-icons/fi';
 
-export default function ThreatAssessment({ result, onTabSelect = () => {} }) {
+export default function ThreatAssessment({ result, onTabSelect = () => {}, onRetry = null }) {
   if (!result) return null;
 
   const {
@@ -10,12 +10,58 @@ export default function ThreatAssessment({ result, onTabSelect = () => {} }) {
     score,
     displayScore,
     isInsufficientEvidence,
+    status,
     indicators = [],
+    wordsCount = 0,
     urgencyCount = 0,
     credentialCount = 0,
     urlCount = 0,
     impersonationCount = 0,
+    error = null
   } = result;
+
+  // Handle OCR_FAILED state explicitly
+  if (status === 'OCR_FAILED') {
+    return (
+      <div className="flex flex-col gap-3.5 w-full min-w-0">
+        <div className="p-5 rounded-xl border border-danger/40 bg-danger/10 shadow-sm flex flex-col gap-3 text-xs">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-danger/20 text-danger shrink-0">
+              <FiAlertOctagon size={20} />
+            </div>
+            <div>
+              <h4 className="font-semibold text-danger text-sm uppercase tracking-wider">
+                OCR Extraction Failed
+              </h4>
+              <p className="text-text-muted mt-0.5">
+                The optical character recognition engine could not process this screenshot.
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg bg-surface/80 border border-danger/20 font-mono text-xs text-danger break-words">
+            {error || 'Optical engine encountered an unexpected error.'}
+          </div>
+
+          <p className="text-text-secondary leading-relaxed">
+            This may occur if the image file is corrupted, uses an unsupported format, or if WASM worker execution failed.
+          </p>
+
+          {onRetry && (
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={onRetry}
+                className="px-4 py-2 bg-danger text-white hover:bg-danger/90 rounded-lg font-semibold text-xs transition-colors flex items-center gap-2 cursor-pointer shadow-sm"
+              >
+                <span>Retry Analysis</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const detectedCount = indicators.length;
   const primaryRecommendation = indicators[0]?.recommendation || 
@@ -51,7 +97,7 @@ export default function ThreatAssessment({ result, onTabSelect = () => {} }) {
             </svg>
             <div className="flex flex-col items-center">
               <span className={`text-xl font-display font-bold leading-none ${risk.color}`}>
-                {isInsufficientEvidence ? (displayScore || '--') : score}
+                {isInsufficientEvidence ? (displayScore || 'N/A') : score}
               </span>
               <span className="text-[9px] text-text-muted font-mono uppercase tracking-wider mt-0.5">
                 {isInsufficientEvidence ? 'INCONCLUSIVE' : '/100'}
@@ -171,9 +217,20 @@ export default function ThreatAssessment({ result, onTabSelect = () => {} }) {
             No readable text available to match phishing indicators.
           </p>
         ) : (
-          <div className="flex items-center gap-2 text-xs text-success py-1">
-            <FiCheckCircle size={14} className="shrink-0" />
-            <span>No deceptive language or credential harvesting cues detected.</span>
+          <div className="flex items-center justify-between gap-2 py-1">
+            <div className="flex items-center gap-2 text-xs text-success">
+              <FiCheckCircle size={14} className="shrink-0" />
+              <span>No deceptive language or credential harvesting cues detected.</span>
+            </div>
+            {wordsCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onTabSelect('details')}
+                className="text-xs font-mono text-accent hover:underline shrink-0 cursor-pointer"
+              >
+                View Text ({wordsCount}w) &rarr;
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -265,6 +322,72 @@ export function ScoringBreakdownPanel({ result }) {
       <p className="text-xs text-text-muted leading-relaxed font-sans">
         <strong>Calculation Logic:</strong> <code>Score = min(100, Base Detected Weights + Multi-Signal Escalation)</code>. The assessment relies strictly on transparent deterministic heuristics, with no non-deterministic AI generation or unverified scoring variance.
       </p>
+
+      {/* Deterministic Risk Scale Reference */}
+      <div className="pt-2 border-t border-border/50">
+        <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted block mb-2 font-semibold">
+          Deterministic Risk Classification Scale:
+        </span>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] text-center">
+          <div className={`p-2 rounded-lg border transition-all ${
+            !isInsufficientEvidence && score < 25
+              ? score === 0
+                ? 'bg-success/15 border-success/40 text-success font-bold shadow-sm'
+                : 'bg-warning/15 border-warning/40 text-warning font-bold shadow-sm'
+              : 'bg-surface/50 border-border/40 text-text-muted'
+          }`}>
+            <span className="block text-[10px] uppercase">Low Risk</span>
+            <span className="text-xs">0 – 24 pts</span>
+            {!isInsufficientEvidence && score < 25 && (
+              <span className="block text-[9px] uppercase tracking-wider text-accent font-semibold mt-0.5">
+                ● Active ({score})
+              </span>
+            )}
+          </div>
+
+          <div className={`p-2 rounded-lg border transition-all ${
+            !isInsufficientEvidence && score >= 25 && score < 55
+              ? 'bg-warning/15 border-warning/40 text-warning font-bold shadow-sm'
+              : 'bg-surface/50 border-border/40 text-text-muted'
+          }`}>
+            <span className="block text-[10px] uppercase">Moderate</span>
+            <span className="text-xs">25 – 54 pts</span>
+            {!isInsufficientEvidence && score >= 25 && score < 55 && (
+              <span className="block text-[9px] uppercase tracking-wider text-accent font-semibold mt-0.5">
+                ● Active ({score})
+              </span>
+            )}
+          </div>
+
+          <div className={`p-2 rounded-lg border transition-all ${
+            !isInsufficientEvidence && score >= 55 && score < 75
+              ? 'bg-danger/15 border-danger/40 text-danger font-bold shadow-sm'
+              : 'bg-surface/50 border-border/40 text-text-muted'
+          }`}>
+            <span className="block text-[10px] uppercase">High Risk</span>
+            <span className="text-xs">55 – 74 pts</span>
+            {!isInsufficientEvidence && score >= 55 && score < 75 && (
+              <span className="block text-[9px] uppercase tracking-wider text-accent font-semibold mt-0.5">
+                ● Active ({score})
+              </span>
+            )}
+          </div>
+
+          <div className={`p-2 rounded-lg border transition-all ${
+            !isInsufficientEvidence && score >= 75
+              ? 'bg-danger/25 border-danger/60 text-danger font-bold shadow-sm'
+              : 'bg-surface/50 border-border/40 text-text-muted'
+          }`}>
+            <span className="block text-[10px] uppercase">Critical</span>
+            <span className="text-xs">75 – 100 pts</span>
+            {!isInsufficientEvidence && score >= 75 && (
+              <span className="block text-[9px] uppercase tracking-wider text-accent font-semibold mt-0.5">
+                ● Active ({score})
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

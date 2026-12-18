@@ -15,15 +15,15 @@ export default function SignUp() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { login } = useAuth(); // Simulating signup by just logging them in for now
+  const { signup } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
   const validate = () => {
     const next = {};
-    if (!form.name) next.name = 'Full Name is required.';
-    if (!form.email) next.email = 'Email is required.';
-    else if (!/^\S+@\S+\.\S+$/.test(form.email)) next.email = 'Enter a valid email address.';
+    if (!form.name.trim()) next.name = 'Full Name is required.';
+    if (!form.email.trim()) next.email = 'Email is required.';
+    else if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) next.email = 'Enter a valid email address.';
     if (!form.password) next.password = 'Password is required.';
     else if (form.password.length < 8) next.password = 'Password must be at least 8 characters.';
     if (form.password !== form.confirmPassword) next.confirmPassword = 'Passwords do not match.';
@@ -34,14 +34,23 @@ export default function SignUp() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (isSubmitting || !validate()) return;
     setIsSubmitting(true);
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 800));
-    await login({ email: form.email, password: form.password });
-    setIsSubmitting(false);
-    showToast('Account created successfully!', 'success');
-    navigate(ROUTES.DASHBOARD, { replace: true });
+    try {
+      // Simulate API call
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await signup({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        password: form.password,
+      });
+      showToast('Account created successfully!', 'success');
+      navigate(ROUTES.DASHBOARD, { replace: true });
+    } catch (err) {
+      showToast(err?.message || 'Unable to create account. Please try again.', 'danger');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

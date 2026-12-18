@@ -33,6 +33,10 @@ export default function ImageDropzone({ onFileSelected, isAnalyzing, error, onEr
   useEffect(() => {
     const handlePaste = (e) => {
       if (isAnalyzing) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || document.activeElement?.isContentEditable) {
+        return;
+      }
       const items = e.clipboardData?.items;
       if (!items) return;
 
@@ -93,6 +97,9 @@ export default function ImageDropzone({ onFileSelected, isAnalyzing, error, onEr
       onFileSelected(sampleFile);
     } catch (err) {
       console.error("Failed to generate sample screenshot:", err);
+      if (onErrorClear) {
+        onErrorClear(err?.message || 'Failed to generate sample screenshot. Please try uploading an image.');
+      }
     } finally {
       setLoadingSample(false);
     }
@@ -184,21 +191,38 @@ export default function ImageDropzone({ onFileSelected, isAnalyzing, error, onEr
           <span className="text-xs text-text-muted font-mono">Instant OCR & Heuristic Evaluation</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           <button
             type="button"
             disabled={isAnalyzing || loadingSample}
-            onClick={() => handleLoadSample('urgent-bank')}
-            className="p-3 text-left bg-surface/70 hover:bg-surface border border-danger/30 hover:border-danger/60 rounded-lg transition-all group"
+            onClick={() => handleLoadSample('clean-receipt')}
+            className="p-3 text-left bg-surface/70 hover:bg-surface border border-success/30 hover:border-success/60 rounded-lg transition-all group cursor-pointer"
           >
             <div className="flex items-center gap-2 mb-1">
-              <span className="w-2 h-2 rounded-full bg-danger animate-pulse" />
-              <span className="text-xs font-semibold text-text-primary group-hover:text-danger transition-colors">
-                Urgent Banking Phish
+              <span className="w-2 h-2 rounded-full bg-success" />
+              <span className="text-xs font-semibold text-text-primary group-hover:text-success transition-colors">
+                Clean Receipt (0/100)
               </span>
             </div>
             <p className="text-xs text-text-muted leading-relaxed">
-              Simulates unauthorized access warning with OTP & password demand.
+              Legitimate order confirmation with zero phishing indicators.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            disabled={isAnalyzing || loadingSample}
+            onClick={() => handleLoadSample('urgency-notice')}
+            className="p-3 text-left bg-surface/70 hover:bg-surface border border-warning/30 hover:border-warning/60 rounded-lg transition-all group cursor-pointer"
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <span className="w-2 h-2 rounded-full bg-warning" />
+              <span className="text-xs font-semibold text-text-primary group-hover:text-warning transition-colors">
+                Delivery Notice (20/100)
+              </span>
+            </div>
+            <p className="text-xs text-text-muted leading-relaxed">
+              Courier notice with isolated time pressure (Risk Score: 20).
             </p>
           </button>
 
@@ -206,33 +230,50 @@ export default function ImageDropzone({ onFileSelected, isAnalyzing, error, onEr
             type="button"
             disabled={isAnalyzing || loadingSample}
             onClick={() => handleLoadSample('it-helpdesk')}
-            className="p-3 text-left bg-surface/70 hover:bg-surface border border-warning/30 hover:border-warning/60 rounded-lg transition-all group"
+            className="p-3 text-left bg-surface/70 hover:bg-surface border border-warning/30 hover:border-warning/60 rounded-lg transition-all group cursor-pointer"
           >
             <div className="flex items-center gap-2 mb-1">
               <span className="w-2 h-2 rounded-full bg-warning" />
               <span className="text-xs font-semibold text-text-primary group-hover:text-warning transition-colors">
-                IT Helpdesk Expiry
+                IT Expiry (65/100)
               </span>
             </div>
             <p className="text-xs text-text-muted leading-relaxed">
-              Simulates corporate password expiration with short URL lure.
+              Password expiry notice with tinyurl redirection link.
             </p>
           </button>
 
           <button
             type="button"
             disabled={isAnalyzing || loadingSample}
-            onClick={() => handleLoadSample('clean-receipt')}
-            className="p-3 text-left bg-surface/70 hover:bg-surface border border-success/30 hover:border-success/60 rounded-lg transition-all group"
+            onClick={() => handleLoadSample('urgent-bank')}
+            className="p-3 text-left bg-surface/70 hover:bg-surface border border-danger/30 hover:border-danger/60 rounded-lg transition-all group cursor-pointer"
           >
             <div className="flex items-center gap-2 mb-1">
-              <span className="w-2 h-2 rounded-full bg-success" />
-              <span className="text-xs font-semibold text-text-primary group-hover:text-success transition-colors">
-                Clean Order Receipt
+              <span className="w-2 h-2 rounded-full bg-danger animate-pulse" />
+              <span className="text-xs font-semibold text-text-primary group-hover:text-danger transition-colors">
+                Bank Phish (100/100)
               </span>
             </div>
             <p className="text-xs text-text-muted leading-relaxed">
-              Simulates a routine online purchase confirmation without phishing cues.
+              Urgency + credentials + OTP demands + suspicious URL.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            disabled={isAnalyzing || loadingSample}
+            onClick={() => handleLoadSample('blank-unreadable')}
+            className="p-3 text-left bg-surface/70 hover:bg-surface border border-border hover:border-warning/50 rounded-lg transition-all group cursor-pointer"
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <span className="w-2 h-2 rounded-full bg-border group-hover:bg-warning transition-colors" />
+              <span className="text-xs font-semibold text-text-primary group-hover:text-warning transition-colors">
+                Blank Graphic (N/A)
+              </span>
+            </div>
+            <p className="text-xs text-text-muted leading-relaxed">
+              Zero readable text (demonstrates Insufficient Evidence).
             </p>
           </button>
         </div>

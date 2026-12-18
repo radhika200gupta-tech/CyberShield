@@ -1,13 +1,13 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { 
-  FiCpu, FiSend, FiRefreshCw, FiCopy, FiCheck, FiInfo, 
-  FiAlertTriangle, FiShield, FiFileText, FiLock, FiCornerDownRight, 
-  FiLayers, FiMail, FiGlobe, FiPaperclip, FiMic, FiMicOff, 
+  FiCpu, FiSend, FiRefreshCw, FiCopy, FiCheck, 
+  FiAlertTriangle, FiShield, FiFileText, FiCornerDownRight, 
+  FiLayers, FiMic, FiMicOff, 
   FiPlus, FiX, FiTrash2, FiEdit2, FiClock, FiChevronRight, 
   FiChevronDown, FiCheckCircle, FiActivity, FiPlay, FiUploadCloud, 
   FiMessageSquare, FiSidebar, FiAlertOctagon,
-  FiVolume2, FiVolumeX, FiCompass, FiHelpCircle, FiImage, FiFile,
+  FiVolume2, FiVolumeX, FiCompass, FiImage,
   FiArrowUp, FiSearch
 } from 'react-icons/fi';
 import Button from '../common/Button';
@@ -18,12 +18,18 @@ import {
 } from '../../services/aiCopilotService';
 import { 
   parseUserIntent, 
-  matchVoiceCommand, 
   VOICE_DESTINATIONS, 
   extractUrlFromText, 
   extractEmailAddress, 
   extractEmailContentFromPrompt 
 } from '../../services/voiceNavigationService';
+
+let messageIdSequence = 0;
+
+function createMessageId(prefix = '') {
+  messageIdSequence += 1;
+  return prefix ? `${prefix}-${Date.now()}-${messageIdSequence}` : `${Date.now()}-${messageIdSequence}`;
+}
 import { 
   setTransferredScreenshot, 
   setTransferredEmail, 
@@ -48,9 +54,9 @@ function formatBytes(bytes) {
  * blockquotes, bullet lists, numbered lists, and horizontal rules.
  */
 function FormattedMessage({ content }) {
-  if (!content) return null;
-
   const [copiedCodeIdx, setCopiedCodeIdx] = useState(null);
+
+  if (!content) return null;
 
   const handleCopyCode = (codeText, idx) => {
     navigator.clipboard.writeText(codeText);
@@ -186,7 +192,7 @@ function FormattedMessage({ content }) {
   if (inCodeBlock && codeBuffer.length > 0) {
     const fullCode = codeBuffer.join('\n');
     elements.push(
-      <div key={`code-${blockKey++}`} className="my-3 p-4 rounded-xl bg-black/80 border border-border/80 font-mono text-xs sm:text-sm text-accent overflow-x-auto shadow-inner">
+      <div key={`code-${blockKey}`} className="my-3 p-4 rounded-xl bg-black/80 border border-border/80 font-mono text-xs sm:text-sm text-accent overflow-x-auto shadow-inner">
         <pre className="whitespace-pre">{fullCode}</pre>
       </div>
     );
@@ -270,8 +276,8 @@ export default function AICopilotChat() {
     try {
       const saved = localStorage.getItem(COPILOT_ACTIVE_SESSION_KEY);
       if (saved) return saved;
-    } catch (e) {
-      // ignore
+    } catch {
+      // Fallback to default session when storage access is restricted
     }
     return 'session-default';
   });
@@ -388,7 +394,9 @@ export default function AICopilotChat() {
       if (speechRecognitionRef.current) {
         try {
           speechRecognitionRef.current.abort();
-        } catch {}
+        } catch (err) {
+          console.debug('Speech recognition cleanup error:', err);
+        }
       }
     };
   }, []);
@@ -399,7 +407,7 @@ export default function AICopilotChat() {
   }, [messages, isThinking, scanningStage]);
 
   // Helper to update active session messages
-  const updateActiveSessionMessages = (updater) => {
+  const updateActiveSessionMessages = useCallback((updater) => {
     setSessions(prev => prev.map(s => {
       if (s.id === activeSession.id) {
         const nextMessages = typeof updater === 'function' ? updater(s.messages) : updater;
@@ -407,79 +415,109 @@ export default function AICopilotChat() {
       }
       return s;
     }));
-  };
+  }, [activeSession.id]);
+
+  // Helper to speak utterance cleanly
+  const speakUtterance = useCallback((msgId, textToSpeak) => {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(textToSpeak);
+      utterance.rate = 1.0;
+      utterance.pitch = 1.0;
+      utterance.lang = 'en-US';
+
+      utterance.onend = () => {
+        setSpeakingMessageId(null);
+      };
+
+      utterance.onerror = () => {
+        setSpeakingMessageId(null);
+      };
+
+      setSpeakingMessageId(msgId);
+      window.speechSynthesis.speak(utterance);
+    } catch (err) {
+      console.warn('Speech synthesis error:', err);
+      setSpeakingMessageId(null);
+    }
+  }, []);
 
   // --- Threat Intelligence Ingestion & Context Handling ---
   useEffect(() => {
-    const incomingThreat = consumeTransferredThreat() || location.state?.threatRecord;
-    const isFromThreatIntel = location.state?.fromThreatIntel;
+    const timerId = setTimeout(() => {
+      const incomingThreat = consumeTransferredThreat() || location.state?.threatRecord;
+      const isFromThreatIntel = location.state?.fromThreatIntel;
 
-    if (incomingThreat) {
-      if (incomingThreat.indicator || incomingThreat.id) {
-        setActiveThreatContext(incomingThreat);
-        setThreatHandoffNotice(null);
+      if (incomingThreat) {
+        if (incomingThreat.indicator || incomingThreat.id) {
+          setActiveThreatContext(incomingThreat);
+          setThreatHandoffNotice(null);
 
-        // Generate the initial structured threat explanation
-        const explanation = aiCopilotService.generateThreatRecordExplanation(incomingThreat);
+          // Generate the initial structured threat explanation
+          const explanation = aiCopilotService.generateThreatRecordExplanation(incomingThreat);
 
-        const investigationMsg = {
-          id: `threat-intel-${Date.now()}`,
-          sender: 'copilot',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          category: 'THREAT_INTEL_INVESTIGATION',
-          isDemo: true,
-          text: explanation.text,
-          analysisContext: {
-            type: 'threat_intel',
-            threat: incomingThreat
-          },
-          followUps: explanation.followUps || [
-            'Explain this threat in simple words.',
-            'Why is this classified as high risk?',
-            'What evidence is available?',
-            'What should I do next?',
-            'Summarize this threat for my project report.'
-          ]
-        };
+          const investigationMsg = {
+            id: createMessageId('threat-intel'),
+            sender: 'copilot',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            category: 'THREAT_INTEL_INVESTIGATION',
+            isDemo: true,
+            text: explanation.text,
+            analysisContext: {
+              type: 'threat_intel',
+              threat: incomingThreat
+            },
+            followUps: explanation.followUps || [
+              'Explain this threat in simple words.',
+              'Why is this classified as high risk?',
+              'What evidence is available?',
+              'What should I do next?',
+              'Summarize this threat for my project report.'
+            ]
+          };
 
-        // If current session only has the default welcome message, replace it; otherwise append
-        updateActiveSessionMessages(prev => {
-          if (prev.length <= 1 && prev[0]?.id === 'welcome-init') {
-            return [investigationMsg];
+          // If current session only has the default welcome message, replace it; otherwise append
+          updateActiveSessionMessages(prev => {
+            if (prev.length <= 1 && prev[0]?.id === 'welcome-init') {
+              return [investigationMsg];
+            }
+            return [...prev, investigationMsg];
+          });
+
+          // Set session title to reflect this investigation
+          const shortHost = incomingThreat.evidence?.host || incomingThreat.indicator || 'Threat Intel';
+          const sessionTitle = `Threat: ${shortHost.length > 20 ? shortHost.slice(0, 18) + '...' : shortHost}`;
+          setSessions(prev => prev.map(s => s.id === activeSession.id ? { ...s, title: sessionTitle } : s));
+
+          // If unmuted, speak concise summary
+          if (!isAudioMuted && 'speechSynthesis' in window) {
+            const spoken = aiCopilotService.getSpokenSummary(explanation.text);
+            if (spoken) speakUtterance(investigationMsg.id, spoken);
           }
-          return [...prev, investigationMsg];
-        });
-
-        // Set session title to reflect this investigation
-        const shortHost = incomingThreat.evidence?.host || incomingThreat.indicator || 'Threat Intel';
-        const sessionTitle = `Threat: ${shortHost.length > 20 ? shortHost.slice(0, 18) + '...' : shortHost}`;
-        setSessions(prev => prev.map(s => s.id === activeSession.id ? { ...s, title: sessionTitle } : s));
-
-        // If unmuted, speak concise summary
-        if (!isAudioMuted && 'speechSynthesis' in window) {
-          const spoken = aiCopilotService.getSpokenSummary(explanation.text);
-          if (spoken) speakUtterance(investigationMsg.id, spoken);
+        } else {
+          setThreatHandoffNotice({
+            type: 'error',
+            message: 'A threat handoff was initiated, but the record was missing indicator telemetry.'
+          });
         }
-      } else {
+      } else if (isFromThreatIntel) {
+        // Honest error as required by Requirement 3
         setThreatHandoffNotice({
           type: 'error',
-          message: 'A threat handoff was initiated, but the record was missing indicator telemetry.'
+          message: 'Navigation from Threat Intelligence succeeded, but no threat record could be transferred. Please return to Threat Intelligence and click Inspect on an indicator to investigate.'
         });
       }
-    } else if (isFromThreatIntel) {
-      // Honest error as required by Requirement 3
-      setThreatHandoffNotice({
-        type: 'error',
-        message: 'Navigation from Threat Intelligence succeeded, but no threat record could be transferred. Please return to Threat Intelligence and click Inspect on an indicator to investigate.'
-      });
-    }
-  }, [location.state]);
+    }, 0);
+
+    return () => clearTimeout(timerId);
+  }, [location.state, activeSession.id, isAudioMuted, speakUtterance, updateActiveSessionMessages]);
 
   const handleClearActiveThreat = () => {
     setActiveThreatContext(null);
     setThreatHandoffNotice(null);
     const clearMsg = {
-      id: `clear-${Date.now()}`,
+      id: createMessageId('clear'),
       sender: 'copilot',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       category: 'SYSTEM',
@@ -496,7 +534,7 @@ export default function AICopilotChat() {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setSpeakingMessageId(null);
 
-    const newId = `session-${Date.now()}`;
+    const newId = createMessageId('session');
     const newSession = {
       id: newId,
       title: `Security Chat ${sessions.length + 1}`,
@@ -779,7 +817,9 @@ export default function AICopilotChat() {
     if (speechRecognitionRef.current) {
       try {
         speechRecognitionRef.current.abort();
-      } catch {}
+      } catch (err) {
+        console.debug('Speech recognition abort skipped:', err);
+      }
     }
 
     isListeningIntentActiveRef.current = true;
@@ -882,7 +922,9 @@ export default function AICopilotChat() {
     if (speechRecognitionRef.current) {
       try {
         speechRecognitionRef.current.stop();
-      } catch {}
+      } catch (err) {
+        console.debug('Speech recognition stop skipped:', err);
+      }
     }
     setIsListening(false);
     setInterimTranscript('');
@@ -930,39 +972,15 @@ export default function AICopilotChat() {
       const next = !prev;
       try {
         localStorage.setItem('cybershield_audio_muted', next.toString());
-      } catch {}
+      } catch (err) {
+        console.debug('Unable to persist audio mute setting:', err);
+      }
       if (next && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         setSpeakingMessageId(null);
       }
       return next;
     });
-  };
-
-  // Helper to speak utterance cleanly
-  const speakUtterance = (msgId, textToSpeak) => {
-    if (!('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(textToSpeak);
-      utterance.rate = 1.0;
-      utterance.pitch = 1.0;
-      utterance.lang = 'en-US';
-
-      utterance.onend = () => {
-        setSpeakingMessageId(null);
-      };
-
-      utterance.onerror = () => {
-        setSpeakingMessageId(null);
-      };
-
-      setSpeakingMessageId(msgId);
-      window.speechSynthesis.speak(utterance);
-    } catch (err) {
-      console.warn('Speech synthesis error:', err);
-      setSpeakingMessageId(null);
-    }
   };
 
   // --- Text-to-Speech (TTS) ---
@@ -1031,7 +1049,7 @@ ${scanResult.evidence.map(e => `- \`${e}\``).join('\n')}
 ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
     const assistantMessage = {
-      id: Date.now().toString(),
+      id: createMessageId(),
       sender: 'copilot',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       category: 'SCAN_REPORT',
@@ -1088,7 +1106,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     if (intent.type === 'HANDOFF_ACTION') {
       if (intent.status === 'SUCCESS') {
         const userMsg = {
-          id: Date.now().toString(),
+          id: createMessageId(),
           sender: 'user',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: trimmed,
@@ -1109,7 +1127,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
         };
 
         const assistantMsg = {
-          id: (Date.now() + 1).toString(),
+          id: createMessageId(),
           sender: 'copilot',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: `✅ **Handoff Executed:** ${intent.feedback}\n\nNavigating to **[${intent.destination.label}](${intent.destination.path})**...`,
@@ -1158,13 +1176,13 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
         return;
       } else if (intent.status === 'MISSING_CONTENT') {
         const userMsg = {
-          id: Date.now().toString(),
+          id: createMessageId(),
           sender: 'user',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: trimmed
         };
         const assistantMsg = {
-          id: (Date.now() + 1).toString(),
+          id: createMessageId(),
           sender: 'copilot',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           text: `⚠️ **Action Required:** ${intent.feedback}`
@@ -1178,13 +1196,13 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     // 2. DIRECT NAVIGATION
     if (intent.type === 'NAVIGATE') {
       const userMsg = {
-        id: Date.now().toString(),
+        id: createMessageId(),
         sender: 'user',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: trimmed
       };
       const assistantMsg = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: `🚀 **Navigating:** ${intent.feedback}\n\nOpening **[${intent.destination.label}](${intent.destination.path})**...`
@@ -1263,13 +1281,13 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     // 4. AMBIGUOUS REQUEST
     if (intent.type === 'AMBIGUOUS') {
       const userMsg = {
-        id: Date.now().toString(),
+        id: createMessageId(),
         sender: 'user',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: trimmed
       };
       const assistantMsg = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         text: `🤔 **Clarification Needed:**\n\n${intent.feedback}`
@@ -1300,7 +1318,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
     // Build user message attachment metadata
     const userMessage = {
-      id: Date.now().toString(),
+      id: createMessageId(),
       sender: 'user',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       text: trimmed,
@@ -1358,7 +1376,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
       );
 
       const assistantMessage = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: response.timestamp,
         category: response.category,
@@ -1380,7 +1398,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
     } catch (err) {
       console.error('Copilot send error:', err);
       const errorMessage = {
-        id: (Date.now() + 1).toString(),
+        id: createMessageId(),
         sender: 'copilot',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isError: true,
@@ -1432,6 +1450,50 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
   const isFreshConversation = messages.length <= 1 && !activeThreatContext;
 
+  // Dismiss topmost Security Copilot overlay/modal on Escape key
+  useEffect(() => {
+    const hasOverlay =
+      isClearConfirmOpen ||
+      isVoiceCommandsModalOpen ||
+      isArtifactModalOpen ||
+      isToolsDrawerOpen ||
+      isPlusMenuOpen ||
+      Boolean(scanningStage) ||
+      isSidebarOpen;
+    if (!hasOverlay) return undefined;
+
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (isClearConfirmOpen) {
+        setIsClearConfirmOpen(false);
+      } else if (isVoiceCommandsModalOpen) {
+        setIsVoiceCommandsModalOpen(false);
+      } else if (isArtifactModalOpen) {
+        setIsArtifactModalOpen(false);
+      } else if (isToolsDrawerOpen) {
+        setIsToolsDrawerOpen(false);
+      } else if (scanningStage) {
+        setScanningArtifact(null);
+        setScanResult(null);
+        setScanningStage(null);
+      } else if (isPlusMenuOpen) {
+        setIsPlusMenuOpen(false);
+      } else if (isSidebarOpen) {
+        setIsSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isClearConfirmOpen,
+    isVoiceCommandsModalOpen,
+    isArtifactModalOpen,
+    isToolsDrawerOpen,
+    isPlusMenuOpen,
+    scanningStage,
+    isSidebarOpen,
+  ]);
+
   return (
     <div className="flex flex-col h-[calc(100vh-7.5rem)] sm:h-[calc(100vh-8rem)] min-h-[550px] w-full rounded-2xl bg-bg/95 border border-border/80 shadow-2xl overflow-hidden relative font-sans text-text-primary">
 
@@ -1453,10 +1515,12 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
         {/* Left: Sidebar toggle, glowing avatar, title */}
         <div className="flex items-center gap-3 min-w-0">
           <button
+            type="button"
             onClick={() => setIsSidebarOpen(prev => !prev)}
             className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface border border-transparent hover:border-border transition-colors cursor-pointer shrink-0"
             title="Toggle recent conversations"
             aria-label="Toggle conversations sidebar"
+            aria-expanded={isSidebarOpen}
           >
             <FiSidebar size={18} />
           </button>
@@ -1499,9 +1563,11 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
           {/* Voice Commands Guide Button */}
           <button
+            type="button"
             onClick={() => setIsVoiceCommandsModalOpen(true)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-border bg-surface text-text-secondary hover:text-accent hover:border-accent/40 transition-colors cursor-pointer"
             title="View voice navigation commands"
+            aria-label="Voice Commands"
           >
             <FiCompass size={13} className="text-accent" />
             <span className="hidden md:inline">Voice Commands</span>
@@ -1509,6 +1575,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
 
           {/* Cybersecurity Tools Drawer Trigger */}
           <button
+            type="button"
             onClick={() => setIsToolsDrawerOpen(prev => !prev)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
               isToolsDrawerOpen 
@@ -1516,6 +1583,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 : 'bg-surface border-border text-text-secondary hover:text-text-primary hover:border-accent/40'
             }`}
             title="Browse Built-in Cybersecurity Tools"
+            aria-label="Cybersecurity Tools"
+            aria-expanded={isToolsDrawerOpen}
           >
             <FiShield size={13} className="text-accent" />
             <span className="hidden sm:inline">Sec Tools</span>
@@ -1607,18 +1676,22 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                     </div>
 
                     {!isEditing && (
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                         <button
+                          type="button"
                           onClick={(e) => handleStartRename(session, e)}
                           className="p-1 text-text-muted hover:text-accent rounded hover:bg-black/30"
                           title="Rename chat"
+                          aria-label={`Rename ${session.title}`}
                         >
                           <FiEdit2 size={11} />
                         </button>
                         <button
+                          type="button"
                           onClick={(e) => handleDeleteSession(session.id, e)}
                           className="p-1 text-text-muted hover:text-danger rounded hover:bg-black/30"
                           title="Delete chat"
+                          aria-label={`Delete ${session.title}`}
                         >
                           <FiTrash2 size={11} />
                         </button>
@@ -2167,6 +2240,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                   }`}
                   title="Attach file or screenshot"
                   aria-label="Add attachment"
+                  aria-expanded={isPlusMenuOpen}
                 >
                   <FiPlus size={18} />
                 </button>
@@ -2226,6 +2300,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
               <input
                 ref={imageInputRef}
                 type="file"
+                aria-label="Upload screenshot or image"
                 accept="image/png,image/jpeg,image/webp,image/jpg"
                 multiple
                 className="hidden"
@@ -2234,6 +2309,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
               <input
                 ref={fileInputRef}
                 type="file"
+                aria-label="Upload security document"
                 accept=".txt,.eml,.log,.json,.csv,.md,.pdf,text/*"
                 className="hidden"
                 onChange={handleFileSelect}
@@ -2242,6 +2318,7 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
               {/* Textarea Input */}
               <textarea
                 ref={textareaRef}
+                aria-label="Ask CyberShield AI Security Copilot"
                 rows={1}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
@@ -2301,8 +2378,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           6. CYBERSECURITY TOOLS DRAWER
       ========================================================================== */}
       {isToolsDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs animate-fade-in">
-          <div className="w-full max-w-md bg-bg-elevated border-l border-border h-full flex flex-col shadow-2xl animate-slide-left">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cybersecurity Tools & Playbooks"
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs animate-fade-in"
+          onClick={() => setIsToolsDrawerOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-bg-elevated border-l border-border h-full flex flex-col shadow-2xl animate-slide-left"
+            onClick={(e) => e.stopPropagation()}
+          >
             
             {/* Drawer Header */}
             <div className="p-4 border-b border-border flex items-center justify-between">
@@ -2311,6 +2397,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 <h3 className="text-sm font-bold text-text-primary tracking-tight">Cybersecurity Tools & Playbooks</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close tools drawer"
                 onClick={() => setIsToolsDrawerOpen(false)}
                 className="text-text-muted hover:text-text-primary p-1 rounded-lg hover:bg-surface cursor-pointer"
               >
@@ -2367,8 +2455,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           7. SAMPLE ARTIFACTS / PROGRESSIVE SCAN MODAL
       ========================================================================== */}
       {isArtifactModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="w-full max-w-xl bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sample Artifacts & Progressive Scanner"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in"
+          onClick={() => setIsArtifactModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2376,6 +2473,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 <h3 className="text-sm font-bold text-text-primary">Sample Artifacts & Progressive Scanner</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close artifacts modal"
                 onClick={() => setIsArtifactModalOpen(false)}
                 className="text-text-muted hover:text-text-primary p-1 rounded-lg hover:bg-surface cursor-pointer"
               >
@@ -2432,7 +2531,12 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           8. PROGRESSIVE SCANNING STAGE MODAL
       ========================================================================== */}
       {scanningStage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Progressive Forensic Scan"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-fade-in"
+        >
           <div className="w-full max-w-lg bg-bg-elevated border border-accent/40 rounded-2xl shadow-2xl p-6 flex flex-col gap-5">
             
             <div className="flex items-center gap-3">
@@ -2532,8 +2636,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           9. VOICE COMMANDS REFERENCE MODAL
       ========================================================================== */}
       {isVoiceCommandsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="w-full max-w-lg bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Voice Commands Reference Guide"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in"
+          onClick={() => setIsVoiceCommandsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-bg-elevated border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2541,6 +2654,8 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
                 <h3 className="text-sm font-bold text-text-primary">Voice Commands Reference Guide</h3>
               </div>
               <button
+                type="button"
+                aria-label="Close voice commands guide"
                 onClick={() => setIsVoiceCommandsModalOpen(false)}
                 className="text-text-muted hover:text-text-primary p-1 rounded-lg hover:bg-surface cursor-pointer"
               >
@@ -2637,8 +2752,17 @@ ${scanResult.recommendations.map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
           10. CLEAR ALL CONVERSATIONS CONFIRMATION MODAL
       ========================================================================== */}
       {isClearConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in">
-          <div className="w-full max-w-sm bg-bg-elevated border border-danger/40 rounded-2xl shadow-2xl p-5 space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Clear All Conversations Confirmation"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-fade-in"
+          onClick={() => setIsClearConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-bg-elevated border border-danger/40 rounded-2xl shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center gap-2.5 text-danger">
               <FiAlertOctagon size={20} />
               <h3 className="text-sm font-bold text-text-primary">Clear All Conversations?</h3>

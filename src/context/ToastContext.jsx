@@ -9,6 +9,7 @@ const ICONS = {
   success: FiCheckCircle,
   warning: FiAlertTriangle,
   danger: FiXCircle,
+  error: FiXCircle,
   info: FiInfo,
 };
 
@@ -16,6 +17,7 @@ const COLORS = {
   success: 'text-success border-success/30 bg-success/10',
   warning: 'text-warning border-warning/30 bg-warning/10',
   danger: 'text-danger border-danger/30 bg-danger/10',
+  error: 'text-danger border-danger/30 bg-danger/10',
   info: 'text-accent border-accent/30 bg-accent/10',
 };
 
@@ -39,14 +41,15 @@ export function ToastProvider({ children }) {
       <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm">
         <AnimatePresence>
           {toasts.map((t) => {
-            const Icon = ICONS[t.type];
+            const Icon = ICONS[t.type] || ICONS.info;
+            const colorClass = COLORS[t.type] || COLORS.info;
             return (
               <motion.div
                 key={t.id}
                 initial={{ opacity: 0, y: 20, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 40, scale: 0.95 }}
-                className={`glass border rounded-card px-4 py-3 flex items-start gap-3 shadow-lg ${COLORS[t.type]}`}
+                className={`glass border rounded-card px-4 py-3 flex items-start gap-3 shadow-lg ${colorClass}`}
                 role="status"
               >
                 <Icon className="shrink-0 mt-0.5" size={18} />

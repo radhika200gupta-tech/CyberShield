@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  FiPlus, FiMinus, FiMaximize2, FiRotateCcw, FiLayers, 
-  FiAlertTriangle, FiGlobe, FiInfo, FiActivity, FiCrosshair
+  FiPlus, FiMinus, FiRotateCcw, 
+  FiInfo
 } from 'react-icons/fi';
 import { WORLD_MAP_PATH } from '../../common/WorldMapData';
 
@@ -12,20 +12,21 @@ export default function InteractiveWorldMap({
   onSelectThreat,
   cameraTarget,
   onResetView,
-  isLoading = false
+  isCompact = false
 }) {
   const containerRef = useRef(null);
 
   // ViewBox pan & zoom state
   // Default world: x: 0, y: 0, width: 800, height: 400
   const [viewBox, setViewBox] = useState({ x: 0, y: 0, width: 800, height: 400 });
+  const [prevCameraTarget, setPrevCameraTarget] = useState(cameraTarget);
   const [isPanning, setIsPanning] = useState(false);
   const [startPoint, setStartPoint] = useState({ x: 0, y: 0 });
   const [hoveredThreat, setHoveredThreat] = useState(null);
-  const [activeTooltip, setActiveTooltip] = useState(null);
 
   // Sync camera when cameraTarget changes (e.g. user selected a location)
-  useEffect(() => {
+  if (cameraTarget !== prevCameraTarget) {
+    setPrevCameraTarget(cameraTarget);
     if (cameraTarget) {
       setViewBox({
         x: cameraTarget.x,
@@ -34,7 +35,7 @@ export default function InteractiveWorldMap({
         height: cameraTarget.height
       });
     }
-  }, [cameraTarget]);
+  }
 
   // Current Zoom Level calculation
   const currentZoom = useMemo(() => {
@@ -190,71 +191,83 @@ export default function InteractiveWorldMap({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
-      className={`relative w-full h-[400px] sm:h-[480px] lg:h-[540px] bg-[#070B12] border border-[#223244] rounded-2xl overflow-hidden shadow-2xl select-none ${
+      className={`relative w-full bg-[#070B12] overflow-hidden select-none ${
+        isCompact
+          ? 'h-[260px] sm:h-[300px] lg:h-[320px] rounded-xl border border-[#223244]'
+          : 'h-[400px] sm:h-[480px] lg:h-[540px] border border-[#223244] rounded-2xl shadow-2xl'
+      } ${
         isPanning ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
       {/* 1. TOP-LEFT HUD OVERLAY */}
-      <div className="absolute top-4 left-4 z-20 pointer-events-auto flex flex-col gap-2">
-        <div className="bg-[#101A27]/90 backdrop-blur-md border border-[#223244] p-3 sm:p-4 rounded-xl shadow-lg">
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#20D9D2] animate-pulse" />
-            <h4 className="text-xs sm:text-sm font-bold text-[#F1F5F9] uppercase tracking-wider font-mono">
-              SOC Threat Grid
-            </h4>
+      {!isCompact && (
+        <div className="absolute top-4 left-4 z-20 pointer-events-auto flex flex-col gap-2">
+          <div className="bg-[#101A27]/90 backdrop-blur-md border border-[#223244] p-3 sm:p-4 rounded-xl shadow-lg">
+            <div className="flex items-center gap-2 mb-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#20D9D2] animate-pulse" />
+              <h4 className="text-xs sm:text-sm font-bold text-[#F1F5F9] uppercase tracking-wider font-mono">
+                SOC Threat Grid
+              </h4>
+            </div>
+            
+            <div className="flex items-center gap-4 text-xs font-mono text-[#A5B4C7] mt-2">
+              <div>
+                <span className="text-[10px] uppercase block text-[#A5B4C7]/70">Plotted Nodes</span>
+                <span className="text-sm font-bold text-[#20D9D2]">{plottableThreats.length}</span>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase block text-[#A5B4C7]/70">Zoom Level</span>
+                <span className="text-sm font-bold text-[#F1F5F9]">{currentZoom}x</span>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase block text-[#A5B4C7]/70">Clusters</span>
+                <span className="text-sm font-bold text-[#56A6D9]">{clusters.length}</span>
+              </div>
+            </div>
           </div>
-          
-          <div className="flex items-center gap-4 text-xs font-mono text-[#A5B4C7] mt-2">
-            <div>
-              <span className="text-[10px] uppercase block text-[#A5B4C7]/70">Plotted Nodes</span>
-              <span className="text-sm font-bold text-[#20D9D2]">{plottableThreats.length}</span>
-            </div>
-            <div>
-              <span className="text-[10px] uppercase block text-[#A5B4C7]/70">Zoom Level</span>
-              <span className="text-sm font-bold text-[#F1F5F9]">{currentZoom}x</span>
-            </div>
-            <div>
-              <span className="text-[10px] uppercase block text-[#A5B4C7]/70">Clusters</span>
-              <span className="text-sm font-bold text-[#56A6D9]">{clusters.length}</span>
-            </div>
-          </div>
-        </div>
 
-        {/* Forensic Hosting Disclaimer Pill */}
-        <div className="bg-[#152334]/80 backdrop-blur-md border border-[#223244] px-3 py-1.5 rounded-lg text-[11px] font-mono text-[#A5B4C7] flex items-center gap-1.5 max-w-sm">
-          <FiInfo className="text-[#20D9D2] shrink-0" size={12} />
-          <span>Showing verified IP hosting nodes. Zero fabricated GPS points.</span>
+          {/* Forensic Hosting Disclaimer Pill */}
+          <div className="bg-[#152334]/80 backdrop-blur-md border border-[#223244] px-3 py-1.5 rounded-lg text-[11px] font-mono text-[#A5B4C7] flex items-center gap-1.5 max-w-sm">
+            <FiInfo className="text-[#20D9D2] shrink-0" size={12} />
+            <span>Showing verified IP hosting nodes. Zero fabricated GPS points.</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 2. TOP-RIGHT MAP CONTROLS */}
-      <div className="absolute top-4 right-4 z-20 pointer-events-auto flex flex-col gap-1.5 bg-[#101A27]/90 backdrop-blur-md border border-[#223244] p-1.5 rounded-xl shadow-lg">
+      <div className={`absolute ${isCompact ? 'top-3 right-3' : 'top-4 right-4'} z-20 pointer-events-auto flex flex-col gap-1 bg-[#101A27]/90 backdrop-blur-md border border-[#223244] p-1.5 rounded-xl shadow-lg`}>
         <button
+          type="button"
           onClick={handleZoomIn}
-          className="p-2 rounded-lg text-[#F1F5F9] hover:bg-[#152334] hover:text-[#20D9D2] transition-colors cursor-pointer"
+          className="p-1.5 sm:p-2 rounded-lg text-[#F1F5F9] hover:bg-[#152334] hover:text-[#20D9D2] transition-colors cursor-pointer"
           title="Zoom In (+)"
+          aria-label="Zoom in map"
         >
-          <FiPlus size={16} />
+          <FiPlus size={isCompact ? 14 : 16} />
         </button>
         <button
+          type="button"
           onClick={handleZoomOut}
-          className="p-2 rounded-lg text-[#F1F5F9] hover:bg-[#152334] hover:text-[#20D9D2] transition-colors cursor-pointer"
+          className="p-1.5 sm:p-2 rounded-lg text-[#F1F5F9] hover:bg-[#152334] hover:text-[#20D9D2] transition-colors cursor-pointer"
           title="Zoom Out (-)"
+          aria-label="Zoom out map"
         >
-          <FiMinus size={16} />
+          <FiMinus size={isCompact ? 14 : 16} />
         </button>
         <div className="w-full h-px bg-[#223244] my-0.5" />
         <button
+          type="button"
           onClick={handleReset}
-          className="p-2 rounded-lg text-[#F1F5F9] hover:bg-[#152334] hover:text-[#20D9D2] transition-colors cursor-pointer"
+          className="p-1.5 sm:p-2 rounded-lg text-[#F1F5F9] hover:bg-[#152334] hover:text-[#20D9D2] transition-colors cursor-pointer"
           title="Reset to Global View"
+          aria-label="Reset map view"
         >
-          <FiRotateCcw size={15} />
+          <FiRotateCcw size={isCompact ? 13 : 15} />
         </button>
       </div>
 
       {/* 3. BOTTOM-LEFT SEVERITY LEGEND */}
-      <div className="absolute bottom-4 left-4 z-20 pointer-events-none hidden sm:flex items-center gap-3 bg-[#101A27]/85 backdrop-blur-md border border-[#223244] px-3 py-2 rounded-xl text-xs font-mono">
+      <div className={`absolute ${isCompact ? 'bottom-3 left-3' : 'bottom-4 left-4'} z-20 pointer-events-none hidden sm:flex items-center gap-3 bg-[#101A27]/85 backdrop-blur-md border border-[#223244] px-3 py-1.5 rounded-xl text-xs font-mono`}>
         <span className="text-[10px] uppercase text-[#A5B4C7] font-semibold mr-1">Severity:</span>
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444]" />
@@ -275,11 +288,13 @@ export default function InteractiveWorldMap({
       </div>
 
       {/* 4. BOTTOM-RIGHT SCALE / COORDINATE MONITOR */}
-      <div className="absolute bottom-4 right-4 z-20 pointer-events-none hidden md:block text-right">
-        <div className="bg-[#101A27]/80 backdrop-blur-md border border-[#223244] px-3 py-1.5 rounded-xl font-mono text-[11px] text-[#A5B4C7]">
-          <span>Equirectangular Grid &bull; WGS84 Projection</span>
+      {!isCompact && (
+        <div className="absolute bottom-4 right-4 z-20 pointer-events-none hidden md:block text-right">
+          <div className="bg-[#101A27]/80 backdrop-blur-md border border-[#223244] px-3 py-1.5 rounded-xl font-mono text-[11px] text-[#A5B4C7]">
+            <span>Equirectangular Grid &bull; WGS84 Projection</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 5. INTERACTIVE SVG WORLD MAP */}
       <svg

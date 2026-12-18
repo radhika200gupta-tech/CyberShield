@@ -1,5 +1,3 @@
-import React from 'react';
-
 export default function VisionTelemetry({ telemetry }) {
   const t = telemetry || {
     fps: 0, frameCount: 0, motion: 0, brightness: 0, contrast: 0, stability: 0, processingMs: '0.0'

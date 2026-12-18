@@ -1,4 +1,5 @@
 import { FiShield, FiAlertTriangle, FiLink, FiKey, FiActivity, FiCpu, FiLock } from 'react-icons/fi';
+import { useSelector } from 'react-redux';
 import { useAuth } from '../context/AuthContext';
 import StatCard from '../components/dashboard/StatCard';
 import QuickActions from '../components/dashboard/QuickActions';
@@ -16,7 +17,12 @@ import {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { completedScenarioIds, stats: phishingStats } = useSelector((state) => state.phishing);
   const firstName = user?.name?.split(' ')[0] || 'Operator';
+  const phishingAccuracy =
+    phishingStats.completed > 0
+      ? Math.round((phishingStats.correct / phishingStats.completed) * 100)
+      : 0;
 
   return (
     <div className="space-y-6 max-w-[1400px] w-full min-w-0 mx-auto pb-8 animate-fade-in">
@@ -60,7 +66,7 @@ export default function Dashboard() {
       <div className="pt-4 w-full min-w-0">
         <div className="flex items-center gap-2 mb-4">
           <div className="w-1.5 h-1.5 bg-accent rounded-full animate-pulse" />
-          <h3 className="text-xs font-semibold text-text-muted uppercase tracking-widest">Security Intelligence</h3>
+          <h2 className="text-xs font-semibold text-text-muted uppercase tracking-widest">Security Intelligence</h2>
         </div>
         
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 w-full min-w-0">
@@ -74,17 +80,13 @@ export default function Dashboard() {
             <ChartCard title="Risk Distribution" subtitle="Breakdown of all scans by risk level">
               <RiskDistributionChart data={riskDistribution} />
             </ChartCard>
-            {/* REVERSIBLE REMOVAL: To restore Live Cyber Threat Map preview, uncomment below:
-            <div className="h-full flex flex-col justify-stretch min-w-0 w-full">
-               <LiveThreatMapPreview isCompact={true} />
-            </div> */}
             <div className="h-full flex flex-col justify-between p-5 rounded-card border border-border bg-surface shadow-xs min-h-[200px]">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[10px] text-accent uppercase font-bold tracking-wider">AI ASSISTANT</span>
                   <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
                 </div>
-                <h4 className="font-display font-semibold text-text-primary text-base">Security Copilot</h4>
+                <h3 className="font-display font-semibold text-text-primary text-base">Security Copilot</h3>
                 <p className="text-xs text-text-secondary leading-relaxed">
                   Interactive guidance on suspicious emails, URLs, credential breaches, and incident playbooks.
                 </p>
@@ -105,6 +107,11 @@ export default function Dashboard() {
             <RecentActivity activity={recentActivity} />
           </div>
         </div>
+
+        {/* LIVE GLOBAL THREAT MAP PREVIEW */}
+        <div className="mt-4 w-full min-w-0">
+          <LiveThreatMapPreview isCompact={true} />
+        </div>
       </div>
 
       {/* 6. SECURITY INSIGHTS */}
@@ -112,21 +119,25 @@ export default function Dashboard() {
         <div className="p-4 rounded-xl border border-border/30 bg-bg-elevated/20 flex items-start gap-3 min-w-0">
            <FiCpu className="text-accent shrink-0 mt-0.5" size={16} />
            <div className="min-w-0 flex-1">
-             <h4 className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-1 truncate">Threat Monitoring</h4>
+             <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-1 truncate">Threat Monitoring</h3>
              <p className="text-[10px] text-text-muted leading-relaxed break-words">Active heuristic engines detected {dashboardCards.threatsDetected} potential threats in recent scans.</p>
            </div>
         </div>
         <div className="p-4 rounded-xl border border-border/30 bg-bg-elevated/20 flex items-start gap-3 min-w-0">
            <FiShield className="text-primary shrink-0 mt-0.5" size={16} />
            <div className="min-w-0 flex-1">
-             <h4 className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-1 truncate">Security Posture</h4>
-             <p className="text-[10px] text-text-muted leading-relaxed break-words">Overall posture is stable at {dashboardCards.securityScore}/100. Consider completing pending Phishing Simulator training.</p>
+             <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-1 truncate">Security Posture</h3>
+             <p className="text-[10px] text-text-muted leading-relaxed break-words">
+               {completedScenarioIds.length > 0
+                 ? `Overall posture is stable at ${dashboardCards.securityScore}/100. Phishing Simulator: ${completedScenarioIds.length}/4 scenarios completed (${phishingAccuracy}% accuracy).`
+                 : `Overall posture is stable at ${dashboardCards.securityScore}/100. Consider completing pending Phishing Simulator training.`}
+             </p>
            </div>
         </div>
         <div className="p-4 rounded-xl border border-border/30 bg-bg-elevated/20 flex items-start gap-3 min-w-0 sm:col-span-2 lg:col-span-1">
            <FiLock className="text-success shrink-0 mt-0.5" size={16} />
            <div className="min-w-0 flex-1">
-             <h4 className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-1 truncate">Account Security</h4>
+             <h3 className="text-xs font-semibold text-text-primary uppercase tracking-wider mb-1 truncate">Account Security</h3>
              <p className="text-[10px] text-text-muted leading-relaxed break-words">Global password health averages {dashboardCards.passwordHealth}%. Multi-factor authentication is active.</p>
            </div>
         </div>

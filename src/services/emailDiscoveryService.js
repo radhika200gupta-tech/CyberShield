@@ -219,22 +219,48 @@ export async function checkGravatarAvatar(email) {
  * - 404 Not Found -> NO_MATCH (No Match Reported)
  * - Network/CORS failure -> UNAVAILABLE
  */
-export async function checkOpenPgpKey(email) {
+function createLinkedAbortController(externalSignal, timeoutMs = 3500) {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timeoutId);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+  };
+}
+
+export async function checkOpenPgpKey(email, options = {}) {
   const cleanEmail = email.trim().toLowerCase();
   const searchUrl = `https://keys.openpgp.org/search?q=${encodeURIComponent(cleanEmail)}`;
+  const { signal, cleanup } = createLinkedAbortController(options.signal, 3500);
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
     const url = `https://keys.openpgp.org/vks/v1/by-email/${encodeURIComponent(cleanEmail)}`;
     const response = await fetch(url, {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
-      signal: controller.signal
+      signal
     });
-
-    clearTimeout(timeoutId);
 
     if (response.status === 200) {
       return {
@@ -264,7 +290,10 @@ export async function checkOpenPgpKey(email) {
         limitations: 'Anomalous registry response code.'
       };
     }
-  } catch {
+  } catch (err) {
+    if (options.signal?.aborted) {
+      throw err;
+    }
     // Network or CORS limitation
     return {
       status: 'UNAVAILABLE',
@@ -274,6 +303,8 @@ export async function checkOpenPgpKey(email) {
       explanation: 'Public keyserver query could not be completed directly from this browser session.',
       limitations: 'A failed network connection does not indicate that no public key exists.'
     };
+  } finally {
+    cleanup();
   }
 }
 
@@ -282,24 +313,20 @@ export async function checkOpenPgpKey(email) {
  * Discovers whether a public GitHub profile exposes or references this email address.
  * Gracefully handles unauthenticated rate limiting (10 req/min).
  */
-export async function checkGitHubPublicProfile(email) {
+export async function checkGitHubPublicProfile(email, options = {}) {
   const cleanEmail = email.trim().toLowerCase();
   const searchUrl = `https://github.com/search?q=${encodeURIComponent(cleanEmail)}&type=users`;
+  const { signal, cleanup } = createLinkedAbortController(options.signal, 3500);
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-
     const url = `https://api.github.com/search/users?q=${encodeURIComponent(cleanEmail)}+in:email`;
     const response = await fetch(url, {
       method: 'GET',
       headers: {
         'Accept': 'application/vnd.github.v3+json'
       },
-      signal: controller.signal
+      signal
     });
-
-    clearTimeout(timeoutId);
 
     if (response.status === 200) {
       const data = await response.json();
@@ -325,10 +352,10 @@ export async function checkGitHubPublicProfile(email) {
           limitations: 'Users who keep their email address private or utilize GitHub no-reply privacy emails will not appear in public email searches.'
         };
       }
-    } else if (response.status === 403) {
+    } else if (response.status === 403 || response.status === 429) {
       return {
         status: 'UNKNOWN',
-        evidence: 'GitHub search API unauthenticated rate limit reached (HTTP 403)',
+        evidence: `GitHub search API unauthenticated rate limit reached (HTTP ${response.status})`,
         profileUrl: searchUrl,
         sourceType: 'live_api',
         explanation: 'GitHub limits unauthenticated searches to 10 requests per minute to prevent user scraping.',
@@ -344,7 +371,10 @@ export async function checkGitHubPublicProfile(email) {
         limitations: 'Platform API status check inconclusive.'
       };
     }
-  } catch {
+  } catch (err) {
+    if (options.signal?.aborted) {
+      throw err;
+    }
     return {
       status: 'UNAVAILABLE',
       evidence: 'GitHub search API query could not be completed from browser session',
@@ -353,6 +383,8 @@ export async function checkGitHubPublicProfile(email) {
       explanation: 'Browser network policy or connection timeout prevented live GitHub search.',
       limitations: 'Client-side connectivity limitation.'
     };
+  } finally {
+    cleanup();
   }
 }
 
@@ -361,7 +393,7 @@ export async function checkGitHubPublicProfile(email) {
  * Combines live checks, structure analysis, domain heuristics, rate-limit indicators, and exposure summary.
  */
 export async function discoverEmailFootprint(inputEmail, options = {}) {
-  const { isSample = false, sampleId = null, onProgress = () => {} } = options;
+  const { isSample = false, sampleId = null, onProgress = () => {}, signal = null } = options;
 
   // 1. If sample scenario is selected, load curated demonstration data
   if (isSample && sampleId) {
@@ -409,25 +441,22 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
 
   // 3. Stage 1: BehindTheEmail Structure & Subaddressing Analysis
   onProgress('Validating RFC 5322 syntax & analyzing domain infrastructure...');
-  await new Promise(r => setTimeout(r, 150));
   const emailIntelligence = analyzeEmailStructure(email);
   const domainInfo = analyzeEmailDomain(domain);
 
-  // 4. Stage 2: Live Gravatar Universal Avatar Verification
-  onProgress('Querying public Gravatar universal avatar hash registry...');
-  const gravatarResult = await checkGravatarAvatar(email);
+  // 4. Concurrent Live Checks: Gravatar, OpenPGP Keyserver, and GitHub Search API
+  onProgress('Querying Gravatar, OpenPGP, and GitHub public registries...');
+  const [gravatarResult, pgpResult, githubResult] = await Promise.all([
+    checkGravatarAvatar(email),
+    checkOpenPgpKey(email, { signal }),
+    checkGitHubPublicProfile(email, { signal })
+  ]);
 
-  // 5. Stage 3: Live Public OpenPGP Keyserver Verification
-  onProgress('Checking public OpenPGP cryptographic key directories...');
-  const pgpResult = await checkOpenPgpKey(email);
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
 
-  // 6. Stage 4: Live GitHub Developer Search
-  onProgress('Searching public developer profiles on GitHub...');
-  const githubResult = await checkGitHubPublicProfile(email);
-
-  // 7. Stage 5: Construct Comprehensive Service Discovery Matrix
   onProgress('Evaluating platform rate limits & service footprint indicators...');
-  await new Promise(r => setTimeout(r, 200));
 
   const services = [];
 
@@ -493,61 +522,61 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     limitations: 'Valid syntax and routing configuration confirm structure, but do not guarantee individual recipient mailbox acceptance.'
   });
 
-  // Service 5: Google / Google Workspace
+  // Service 5: Google / Google Workspace (Local consumer-domain heuristic — no browser DNS MX query)
   if (domainInfo.providerType === 'google') {
     services.push({
       id: 'google',
       name: 'Google / Gmail Ecosystem',
       category: 'Consumer & Workspace',
       status: 'POSSIBLE_MATCH',
-      evidence: `Domain ${domain} routes to Google mail infrastructure`,
-      timestamp: 'Active DNS',
+      evidence: `Domain "${domain}" matches known Google consumer mail domain list (heuristic only; no live DNS/MX query performed)`,
+      timestamp: 'Domain Heuristic',
       profileUrl: 'https://workspace.google.com',
       sourceType: 'local_analysis',
-      explanation: 'Domain MX configuration confirms that mail for this address is processed by Google servers.',
-      limitations: 'Google does not expose an unauthenticated API to confirm whether an individual consumer or workspace mailbox is currently active.'
+      explanation: 'Domain matches Google consumer mail routing heuristics locally. No live DNS MX or mailbox check was executed.',
+      limitations: 'Google does not expose an unauthenticated API to confirm whether an individual consumer or workspace mailbox exists or is active.'
     });
   } else {
     services.push({
       id: 'google',
       name: 'Google / Gmail Ecosystem',
       category: 'Consumer & Workspace',
-      status: 'NO_MATCH',
-      evidence: `Domain ${domain} does not route to Google MX`,
-      timestamp: 'Current Verification',
+      status: 'UNKNOWN',
+      evidence: `Domain "${domain}" is not on the local Google consumer domain list; live MX lookup requires a DNS resolver`,
+      timestamp: 'Not Checked',
       profileUrl: 'https://workspace.google.com',
       sourceType: 'local_analysis',
-      explanation: 'Domain MX records are not delegated to Google Workspace or Gmail infrastructure.',
-      limitations: 'User could still have created a personal Google account using an external email address.'
+      explanation: 'Custom and enterprise domains can host mail on Google Workspace without matching consumer domain names. DNS MX routing was not queried in-browser.',
+      limitations: 'Browser-side lookup cannot query DNS MX records directly; this status is inconclusive rather than negative.'
     });
   }
 
-  // Service 6: Microsoft 365 / Entra ID
+  // Service 6: Microsoft 365 / Entra ID (Local consumer-domain heuristic — no browser DNS MX query)
   if (domainInfo.providerType === 'microsoft') {
     services.push({
       id: 'microsoft',
       name: 'Microsoft 365 / Entra ID',
       category: 'Enterprise Productivity',
-      status: 'CONFIRMED',
-      evidence: `Domain ${domain} routes to Microsoft Outlook Protection infrastructure`,
-      timestamp: 'Active DNS',
+      status: 'POSSIBLE_MATCH',
+      evidence: `Domain "${domain}" matches known Microsoft consumer mail domain list (heuristic only; no live DNS/MX or tenant query performed)`,
+      timestamp: 'Domain Heuristic',
       profileUrl: 'https://www.microsoft.com/microsoft-365',
       sourceType: 'local_analysis',
-      explanation: 'Domain MX and SPF records confirm legitimate enterprise Microsoft 365 deployment.',
-      limitations: 'Proves organization tenant deployment. Individual mailbox status requires tenant admin privileges.'
+      explanation: 'Domain matches Microsoft consumer mail heuristics locally (Outlook/Hotmail/Live/MSN). This does not verify an enterprise Microsoft 365 tenant or active mailbox.',
+      limitations: 'Proves consumer domain match only. Individual mailbox status and enterprise tenant federation require authenticated DNS/directory queries.'
     });
   } else {
     services.push({
       id: 'microsoft',
       name: 'Microsoft 365 / Entra ID',
       category: 'Enterprise Productivity',
-      status: 'NO_MATCH',
-      evidence: `No Microsoft tenant records associated with ${domain}`,
-      timestamp: 'Current Verification',
+      status: 'UNKNOWN',
+      evidence: `Domain "${domain}" is not on the local Microsoft consumer domain list; Microsoft 365 tenant/MX routing was not queried`,
+      timestamp: 'Not Checked',
       profileUrl: 'https://www.microsoft.com/microsoft-365',
       sourceType: 'local_analysis',
-      explanation: 'Domain lookup indicates no active Microsoft 365 MX routing.',
-      limitations: 'A personal consumer Microsoft account could theoretically exist.'
+      explanation: 'Custom domains may still use Microsoft 365 / Exchange Online. Because browser-side checks do not run DNS MX queries, tenant status is inconclusive.',
+      limitations: 'A custom domain or personal consumer Microsoft account cannot be ruled out without live DNS or authenticated directory lookup.'
     });
   }
 

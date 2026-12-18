@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { 
-  FiDatabase, FiActivity, FiAlertTriangle, FiGlobe, FiMapPin, FiServer 
+  FiDatabase, FiActivity, FiAlertTriangle, FiMapPin, FiServer 
 } from 'react-icons/fi';
 
 export default function ThreatMapStats({

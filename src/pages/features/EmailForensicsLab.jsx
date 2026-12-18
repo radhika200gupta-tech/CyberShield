@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { 
   FiMail, FiShield, FiPrinter, FiRefreshCw, 
@@ -41,32 +41,36 @@ export default function EmailForensicsLab() {
     date: new Date().toISOString().split('T')[0] 
   }));
 
-  // Consume any newly arriving transferred email
+  const isMountedRef = useRef(true);
+  const analyzeTimerRef = useRef(null);
+  const [pendingAutoScanText, setPendingAutoScanText] = useState(null);
+
   useEffect(() => {
-    const transferred = consumeTransferredEmail() || location.state?.emailContent;
-    if (transferred && typeof transferred === 'string') {
-      setInitialEmailText(transferred);
-      setCopilotHandoffReceived(true);
-      const shouldAuto = location.state?.autoScan;
-      if (location.state?.emailContent) {
-        navigate(location.pathname, { replace: true, state: {} });
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (analyzeTimerRef.current) {
+        clearTimeout(analyzeTimerRef.current);
       }
-      if (shouldAuto) {
-        setTimeout(() => handleAnalyze(transferred), 300);
-      }
-    }
-  }, [location.pathname, location.state, navigate]);
+    };
+  }, []);
 
   // Analyze given raw text
-  const handleAnalyze = (rawText) => {
-    // 1. Immediately clear stale analysis states to prevent previous scores from persisting
+  const handleAnalyze = useCallback((rawText) => {
+    // 1. Immediately clear stale analysis & sender discovery states to prevent previous data from persisting
     setAnalysisError(null);
     setAnalysisResult(null);
     setParsedEmail(null);
+    setDiscoveryResult(null);
     setIsAnalyzing(true);
-    
+
+    if (analyzeTimerRef.current) {
+      clearTimeout(analyzeTimerRef.current);
+    }
+
     // Brief processing tick for responsive feedback
-    setTimeout(() => {
+    analyzeTimerRef.current = setTimeout(() => {
+      if (!isMountedRef.current) return;
       try {
         if (!rawText || !rawText.trim()) {
           setAnalysisError('Please enter or paste raw email headers before analyzing.');
@@ -100,10 +104,44 @@ export default function EmailForensicsLab() {
         console.error('Email analysis error:', err);
         setAnalysisError('An unexpected error occurred during email forensic analysis: ' + (err.message || 'Unknown error'));
       } finally {
-        setIsAnalyzing(false);
+        if (isMountedRef.current) {
+          setIsAnalyzing(false);
+        }
       }
     }, 250);
-  };
+  }, []);
+
+  // Consume any newly arriving transferred email (deferred to avoid synchronous setState in effect & StrictMode double-consume)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const stateEmail = location.state?.emailContent;
+      const shouldAuto = Boolean(location.state?.autoScan);
+      const transferred = stateEmail || consumeTransferredEmail();
+
+      if (transferred && typeof transferred === 'string') {
+        setInitialEmailText(transferred);
+        setCopilotHandoffReceived(true);
+        if (stateEmail || location.state?.autoScan) {
+          navigate(location.pathname, { replace: true, state: {} });
+        }
+        if (shouldAuto) {
+          setPendingAutoScanText(transferred);
+        }
+      }
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [location.pathname, location.state, navigate]);
+
+  useEffect(() => {
+    if (!pendingAutoScanText) return;
+    const timer = setTimeout(() => {
+      const textToScan = pendingAutoScanText;
+      setPendingAutoScanText(null);
+      handleAnalyze(textToScan);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [pendingAutoScanText, handleAnalyze]);
 
   const handleReset = () => {
     setParsedEmail(null);
@@ -148,7 +186,7 @@ export default function EmailForensicsLab() {
               if (analysisResult) {
                 setActiveTab('sender');
                 setTimeout(() => {
-                  const el = document.getElementById('stage-3-investigate-further');
+                  const el = document.getElementById('investigate-sender-tool');
                   if (el) el.scrollIntoView({ behavior: 'smooth' });
                 }, 50);
               } else {

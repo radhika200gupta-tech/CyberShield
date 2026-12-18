@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Tesseract from 'tesseract.js';
 import { FiCamera, FiUploadCloud, FiShield, FiType, FiAlertCircle, FiCheckCircle, FiFileText, FiClock, FiLock, FiKey, FiCreditCard, FiLink, FiEye, FiActivity, FiX } from 'react-icons/fi';
@@ -6,7 +6,37 @@ import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import PageHeader from '../../components/common/PageHeader';
 import { ROUTES } from '../../constants/routes';
+import { useToast } from '../../context/ToastContext';
 import { setTransferredScreenshot, consumeTransferredScreenshot } from '../../services/imageHandoffService';
+import { visualPhishingService } from '../../services/visualPhishingService';
+
+const ACCEPTED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+
+const validateScreenshotFile = (file) => {
+  if (!file || !(file instanceof Blob)) {
+    return {
+      valid: false,
+      error: 'No valid image file was detected. Please upload a PNG, JPG, JPEG, or WEBP screenshot.',
+    };
+  }
+
+  const fileType = (file.type || '').toLowerCase();
+  if (fileType && !ACCEPTED_IMAGE_MIME_TYPES.includes(fileType)) {
+    return {
+      valid: false,
+      error: `Unsupported file type (${file.type}). Please upload a PNG, JPG, JPEG, or WEBP screenshot.`,
+    };
+  }
+
+  if (file.size === 0) {
+    return {
+      valid: false,
+      error: 'The selected file is empty (0 bytes). Please choose a valid screenshot.',
+    };
+  }
+
+  return visualPhishingService.validateFile(file);
+};
 
 const PHISHING_RULES = [
   {
@@ -98,39 +128,156 @@ const getRiskLevel = (score) => {
 export default function ScreenshotAnalyzer() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { showToast } = useToast();
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [ocrProgress, setOcrProgress] = useState(null);
   const [extractedText, setExtractedText] = useState(null);
   const [analysisResults, setAnalysisResults] = useState(null);
+  const [validationError, setValidationError] = useState(null);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState(0);
   const [copilotHandoffReceived, setCopilotHandoffReceived] = useState(false);
+  const [pendingAutoScan, setPendingAutoScan] = useState(false);
 
   const fileInputRef = useRef(null);
+  const isMountedRef = useRef(true);
+  const isAnalyzingRef = useRef(false);
+  const analysisSessionRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      analysisSessionRef.current += 1;
+      isAnalyzingRef.current = false;
+    };
+  }, []);
+
+  const applyValidatedFile = useCallback((file, { fromHandoff = false, autoScan = false } = {}) => {
+    const validation = validateScreenshotFile(file);
+    if (!validation.valid) {
+      setValidationError(validation.error);
+      showToast(validation.error, 'danger');
+      return false;
+    }
+
+    let nextPreviewUrl;
+    try {
+      nextPreviewUrl = URL.createObjectURL(file);
+    } catch {
+      const msg = 'Unable to read the selected image file. Please try another screenshot.';
+      setValidationError(msg);
+      showToast(msg, 'danger');
+      return false;
+    }
+
+    analysisSessionRef.current += 1;
+    isAnalyzingRef.current = false;
+    setSelectedFile(file);
+    setPreviewUrl(nextPreviewUrl);
+    setIsAnalyzing(false);
+    setOcrProgress(null);
+    setExtractedText(null);
+    setAnalysisResults(null);
+    setValidationError(null);
+    setError(null);
+    setActiveTab(0);
+    setCopilotHandoffReceived(fromHandoff);
+    setPendingAutoScan(Boolean(autoScan));
+    return true;
+  }, [showToast]);
+
+  const handleAnalyze = useCallback(async (fileOverride = null) => {
+    const targetFile = fileOverride instanceof Blob ? fileOverride : selectedFile;
+    if (!targetFile || isAnalyzingRef.current) return;
+
+    const validation = validateScreenshotFile(targetFile);
+    if (!validation.valid) {
+      setValidationError(validation.error);
+      showToast(validation.error, 'danger');
+      return;
+    }
+
+    const sessionId = ++analysisSessionRef.current;
+    isAnalyzingRef.current = true;
+    setIsAnalyzing(true);
+    setOcrProgress('Initializing OCR engine...');
+    setValidationError(null);
+    setError(null);
+    setExtractedText(null);
+    setAnalysisResults(null);
+    setActiveTab(0);
+
+    try {
+      const result = await Tesseract.recognize(
+        targetFile,
+        'eng',
+        {
+          logger: (m) => {
+            if (!isMountedRef.current || analysisSessionRef.current !== sessionId) return;
+            if (m.status === 'recognizing text') {
+              setOcrProgress(`Analyzing... ${Math.round(m.progress * 100)}%`);
+            } else {
+              setOcrProgress(m.status);
+            }
+          }
+        }
+      );
+
+      if (!isMountedRef.current || analysisSessionRef.current !== sessionId) return;
+
+      const text = (result?.data?.text || '').trim();
+      setExtractedText(text);
+      setAnalysisResults(analyzeTextForPhishing(text));
+      setOcrProgress('Complete');
+    } catch (err) {
+      console.error(err);
+      if (!isMountedRef.current || analysisSessionRef.current !== sessionId) return;
+      const errMsg = 'An error occurred during text extraction. Please try again with a clearer image.';
+      setError(errMsg);
+      showToast(errMsg, 'danger');
+    } finally {
+      if (analysisSessionRef.current === sessionId || !isMountedRef.current) {
+        isAnalyzingRef.current = false;
+      }
+      if (isMountedRef.current && analysisSessionRef.current === sessionId) {
+        setIsAnalyzing(false);
+      }
+    }
+  }, [selectedFile, showToast]);
 
   // Consume transferred screenshot from AI Copilot or other security modules
   useEffect(() => {
-    const handoffFile = consumeTransferredScreenshot() || location.state?.transferredFile;
-    if (handoffFile && (handoffFile instanceof File || handoffFile instanceof Blob)) {
-      setSelectedFile(handoffFile);
-      setPreviewUrl(URL.createObjectURL(handoffFile));
-      setIsAnalyzing(false);
-      setOcrProgress(null);
-      setExtractedText(null);
-      setAnalysisResults(null);
-      setError(null);
-      setCopilotHandoffReceived(true);
-      const shouldAuto = location.state?.autoScan;
-      if (location.state?.transferredFile) {
-        navigate(location.pathname, { replace: true, state: {} });
+    const timer = setTimeout(() => {
+      const stateFile = location.state?.transferredFile;
+      const shouldAuto = Boolean(location.state?.autoScan);
+      const handoffFile = stateFile || consumeTransferredScreenshot();
+
+      if (handoffFile) {
+        applyValidatedFile(handoffFile, { fromHandoff: true, autoScan: shouldAuto });
+        if (stateFile || location.state?.autoScan) {
+          navigate(location.pathname, { replace: true, state: {} });
+        }
       }
-      if (shouldAuto) {
-        setTimeout(() => handleAnalyze(), 400);
-      }
-    }
-  }, [location.pathname, location.state, navigate]);
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [location.pathname, location.state, navigate, applyValidatedFile]);
+
+  // Trigger autoScan once selectedFile state is committed (prevents stale closure)
+  useEffect(() => {
+    if (!pendingAutoScan || !selectedFile) return;
+
+    const timer = setTimeout(() => {
+      setPendingAutoScan(false);
+      handleAnalyze(selectedFile);
+    }, 150);
+
+    return () => clearTimeout(timer);
+  }, [pendingAutoScan, selectedFile, handleAnalyze]);
 
   const handleOpenVisualPhishing = () => {
     if (selectedFile) {
@@ -150,75 +297,64 @@ export default function ScreenshotAnalyzer() {
   }, [previewUrl]);
 
   const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file && (file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/jpg')) {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
-      setSelectedFile(file);
-      setPreviewUrl(URL.createObjectURL(file));
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    applyValidatedFile(file);
+  };
 
-      // Reset analysis states when a new file is uploaded
-      setIsAnalyzing(false);
-      setOcrProgress(null);
-      setExtractedText(null);
-      setAnalysisResults(null);
-      setError(null);
-      setActiveTab(0);
+  const handleDragEnter = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isAnalyzing) setIsDragging(true);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isAnalyzing && !isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setIsDragging(false);
     }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    if (isAnalyzing) return;
+
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) {
+      const msg = 'No image file detected in drop. Please drop a PNG, JPG, JPEG, or WEBP screenshot.';
+      setValidationError(msg);
+      showToast(msg, 'danger');
+      return;
+    }
+
+    applyValidatedFile(file);
   };
 
   const handleRemove = (e) => {
     e.stopPropagation();
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
+    analysisSessionRef.current += 1;
+    isAnalyzingRef.current = false;
+    setPendingAutoScan(false);
     setSelectedFile(null);
     setPreviewUrl(null);
     setIsAnalyzing(false);
     setOcrProgress(null);
     setExtractedText(null);
     setAnalysisResults(null);
+    setValidationError(null);
     setError(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
-    }
-  };
-
-  const handleAnalyze = async () => {
-    if (!selectedFile || isAnalyzing) return;
-
-    setIsAnalyzing(true);
-    setOcrProgress('Initializing OCR engine...');
-    setError(null);
-    setExtractedText(null);
-    setAnalysisResults(null);
-    setActiveTab(0);
-
-    try {
-      const result = await Tesseract.recognize(
-        selectedFile,
-        'eng',
-        {
-          logger: m => {
-            if (m.status === 'recognizing text') {
-              setOcrProgress(`Analyzing... ${Math.round(m.progress * 100)}%`);
-            } else {
-              setOcrProgress(m.status);
-            }
-          }
-        }
-      );
-
-      const text = result.data.text.trim();
-      setExtractedText(text);
-      setAnalysisResults(analyzeTextForPhishing(text));
-      setOcrProgress('Complete');
-    } catch (err) {
-      setError('An error occurred during text extraction. Please try again.');
-      console.error(err);
-    } finally {
-      setIsAnalyzing(false);
     }
   };
 
@@ -253,6 +389,24 @@ export default function ScreenshotAnalyzer() {
         </div>
       )}
 
+      {/* Validation Error Banner */}
+      {validationError && (
+        <div role="alert" className="flex items-center justify-between gap-3 p-4 rounded-xl bg-danger/10 border border-danger/30 text-danger text-sm shadow-sm">
+          <div className="flex items-center gap-3 min-w-0">
+            <FiAlertCircle size={18} className="shrink-0" />
+            <p className="font-medium break-words">{validationError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setValidationError(null)}
+            className="text-danger/80 hover:text-danger p-1 cursor-pointer rounded-lg hover:bg-danger/10 transition-colors shrink-0"
+            aria-label="Dismiss validation error"
+          >
+            <FiX size={16} />
+          </button>
+        </div>
+      )}
+
       {/* Main Upload Section */}
       <Card className="p-1.5 sm:p-2 w-full min-w-0">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 w-full min-w-0">
@@ -269,25 +423,35 @@ export default function ScreenshotAnalyzer() {
             </div>
           ) : (
             <div
-              className="p-6 sm:p-10 flex flex-col items-center justify-center text-center border-2 border-dashed border-border rounded-xl bg-surface hover:bg-surface-hover hover:border-primary/50 transition-colors cursor-pointer group min-h-[350px] sm:min-h-[400px] w-full min-w-0"
-              onClick={() => fileInputRef.current?.click()}
+              className={`p-6 sm:p-10 flex flex-col items-center justify-center text-center border-2 border-dashed rounded-xl transition-colors cursor-pointer group min-h-[350px] sm:min-h-[400px] w-full min-w-0 ${
+                isDragging
+                  ? 'border-accent bg-accent/10'
+                  : 'border-border bg-surface hover:bg-surface-hover hover:border-primary/50'
+              }`}
+              onClick={() => !isAnalyzing && fileInputRef.current?.click()}
+              onDragEnter={handleDragEnter}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
             >
               <input
                 type="file"
+                aria-label="Upload screenshot file"
                 className="hidden"
                 ref={fileInputRef}
-                accept="image/png, image/jpeg"
+                accept="image/png, image/jpeg, image/jpg, image/webp"
                 onChange={handleFileChange}
+                disabled={isAnalyzing}
               />
               <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                 <FiUploadCloud size={28} className="text-primary" />
               </div>
               <h3 className="text-lg font-medium text-text-primary mb-2">Upload a screenshot</h3>
               <p className="text-sm text-text-secondary mb-1">
-                Drop your screenshot here or choose a file
+                {isDragging ? 'Release to upload screenshot' : 'Drop your screenshot here or choose a file'}
               </p>
-              <p className="text-xs text-text-muted mb-8">PNG, JPG or JPEG</p>
-              <Button variant="primary" onClick={(e) => {
+              <p className="text-xs text-text-muted mb-8">PNG, JPG, JPEG, or WEBP (max 10 MB)</p>
+              <Button variant="primary" disabled={isAnalyzing} onClick={(e) => {
                 e.stopPropagation();
                 fileInputRef.current?.click();
               }}>
@@ -319,7 +483,7 @@ export default function ScreenshotAnalyzer() {
                 <h3 className="text-lg font-medium text-danger mb-2">Analysis Failed</h3>
                 <p className="text-sm text-text-secondary max-w-xs">{error}</p>
                 <div className="mt-8">
-                  <Button variant="outline" onClick={handleAnalyze}>Try Again</Button>
+                  <Button variant="outline" onClick={() => handleAnalyze()}>Try Again</Button>
                 </div>
               </>
             ) : analysisResults ? (
@@ -345,7 +509,7 @@ export default function ScreenshotAnalyzer() {
                   {analysisResults.indicators.length} suspicious indicator(s) found.
                 </p>
                 <div className="mt-6">
-                  <Button variant="outline" onClick={handleAnalyze}>Re-Analyze</Button>
+                  <Button variant="outline" onClick={() => handleAnalyze()}>Re-Analyze</Button>
                 </div>
               </>
             ) : (
@@ -363,7 +527,7 @@ export default function ScreenshotAnalyzer() {
                 </p>
                 {previewUrl && (
                   <div className="mt-8">
-                    <Button variant="primary" onClick={handleAnalyze}>Analyze Screenshot</Button>
+                    <Button variant="primary" onClick={() => handleAnalyze()}>Analyze Screenshot</Button>
                   </div>
                 )}
               </>

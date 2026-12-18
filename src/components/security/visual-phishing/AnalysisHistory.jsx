@@ -28,7 +28,10 @@ export default function AnalysisHistory({ history, onClear }) {
       
       <div className="flex flex-col p-2 max-h-[300px] overflow-y-auto custom-scrollbar">
         {history.map((item) => {
-          const risk = getRiskLevel(item.score, item.topIndicator?.includes('Inconclusive'));
+          const isInconclusive =
+            item.status === 'INSUFFICIENT_EVIDENCE' ||
+            Boolean(item.topIndicator?.includes('Inconclusive'));
+          const risk = getRiskLevel(item.score, isInconclusive, item.status);
           return (
             <div key={item.id} className="p-3 rounded-lg hover:bg-surface/50 border border-transparent hover:border-border/50 transition-colors flex flex-col gap-1.5 cursor-default">
                <div className="flex justify-between items-center gap-2">

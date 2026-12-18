@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { 
-  FiGlobe, FiSearch, FiMapPin, FiX, FiCheck, FiLayers, FiAlertCircle 
+  FiGlobe, FiSearch, FiMapPin, FiX 
 } from 'react-icons/fi';
 
 export default function LocationThreatSelector({

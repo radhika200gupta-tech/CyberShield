@@ -18,7 +18,6 @@ import {
   setTransferredUrl, 
   setTransferredPassword 
 } from './imageHandoffService.js';
-import { tryParseUrl } from '../security/urlAnalyzer.js';
 
 // Comprehensive registry of CyberShield navigation destinations with rich aliases and keywords
 export const VOICE_DESTINATIONS = [
@@ -746,7 +745,7 @@ export function detectIntent(text, currentContext = {}) {
     (clean.includes('screenshot') && (clean.includes('open') || clean.includes('analyze') || clean.includes('send') || clean.includes('use') || clean.includes('check')));
 
   if (isScreenshotHandoff) {
-    let targetDest = null;
+    let targetDest;
     if (clean.includes('visual phishing') || clean.includes('visual detection') || clean.includes('brand impersonation')) {
       targetDest = VOICE_DESTINATIONS.find(d => d.id === 'visual-phishing');
     } else if (clean.includes('qr')) {
@@ -1038,7 +1037,7 @@ export function getRouteForIntent(intent) {
  * 4. executeIntent(intent, context)
  * Coordinates in-memory artifact handoff state transfer across security modules.
  */
-export function executeIntent(intent, context = {}) {
+export function executeIntent(intent) {
   if (!intent) return intent;
 
   if ((intent.category === 'HANDOFF_SCREENSHOT' || intent.action === 'HANDOFF_SCREENSHOT' || intent.category === 'HANDOFF_QR') && intent.status === 'SUCCESS' && intent.file) {

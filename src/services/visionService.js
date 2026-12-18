@@ -1,5 +1,40 @@
 import { calculateBrightness, calculateContrast, calculateMotion, evaluateSceneStability } from '../utils/visionUtils.js';
 
+/**
+ * Maps browser MediaDevices / WebRTC camera errors into clear, actionable guidance.
+ * @param {Error & { code?: string }} err
+ * @returns {string}
+ */
+export function getCameraErrorMessage(err) {
+  if (!err) {
+    return 'CAMERA HARDWARE ERROR. Unable to access a local video input device. Please check hardware connection or close applications using the webcam.';
+  }
+
+  if (err.code === 'CAMERA_UNSUPPORTED' || err.name === 'NotSupportedError') {
+    return 'CAMERA API UNSUPPORTED. This browser or insecure context does not support camera capture (navigator.mediaDevices.getUserMedia is unavailable). Use HTTPS or localhost in a modern browser.';
+  }
+
+  switch (err.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+    case 'SecurityError':
+      return 'CAMERA PERMISSION DENIED. Browser camera permission was refused. Please grant permission in your browser address bar settings to proceed.';
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return 'NO CAMERA DETECTED. No video input device was found. Please connect a webcam or verify operating-system camera privacy settings.';
+    case 'NotReadableError':
+    case 'TrackStartError':
+      return 'CAMERA ALREADY IN USE. The webcam could not be opened because another application or browser tab is already using it, or hardware access failed.';
+    case 'OverconstrainedError':
+    case 'ConstraintNotSatisfiedError':
+      return 'CAMERA CONSTRAINT ERROR. The connected webcam does not support the requested video configuration.';
+    case 'AbortError':
+      return 'CAMERA INITIALIZATION ABORTED. Camera startup was interrupted before a video stream became ready.';
+    default:
+      return 'CAMERA HARDWARE ERROR. Unable to access a local video input device. Please check hardware connection or close applications using the webcam.';
+  }
+}
+
 class VisionService {
   constructor() {
     this.stream = null;
@@ -8,70 +43,167 @@ class VisionService {
     this.analysisCtx = this.analysisCanvas ? this.analysisCanvas.getContext('2d', { willReadFrequently: true }) : null;
     this.animationFrameId = null;
     this.isActive = false;
+    this.isStarting = false;
+    this.startAttemptId = 0;
     
     // Internal state
     this.previousImageData = null;
     this.motionHistory = [];
     this.frameCount = 0;
     this.lastTime = 0;
+    this.lastFrameTime = 0;
     
     // Callback for React
     this.onTelemetryUpdate = null;
   }
 
+  _stopMediaTracks(mediaStream) {
+    if (!mediaStream || typeof mediaStream.getTracks !== 'function') return;
+    mediaStream.getTracks().forEach((track) => {
+      if (track && typeof track.stop === 'function') {
+        track.stop();
+      }
+    });
+  }
+
+  async _waitForVideoReady(videoElement) {
+    if (videoElement.readyState >= 1) {
+      if (typeof videoElement.play === 'function') {
+        await Promise.resolve(videoElement.play());
+      }
+      return;
+    }
+
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        if (videoElement.onloadedmetadata === handleLoaded) {
+          videoElement.onloadedmetadata = null;
+        }
+        if (videoElement.onerror === handleError) {
+          videoElement.onerror = null;
+        }
+      };
+
+      const handleLoaded = async () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        try {
+          if (typeof videoElement.play === 'function') {
+            await Promise.resolve(videoElement.play());
+          }
+          resolve();
+        } catch (playErr) {
+          reject(playErr);
+        }
+      };
+
+      const handleError = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error('Video element failed while loading camera stream metadata.'));
+      };
+
+      videoElement.onloadedmetadata = handleLoaded;
+      videoElement.onerror = handleError;
+    });
+  }
+
   async startCamera(videoElement, onTelemetryUpdate) {
     if (!videoElement) throw new Error('Video element required');
-    
+    if (this.isStarting || this.isActive) return false;
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      const unsupportedErr = new Error('Camera capture is not supported in this browser or context.');
+      unsupportedErr.name = 'NotSupportedError';
+      unsupportedErr.code = 'CAMERA_UNSUPPORTED';
+      throw unsupportedErr;
+    }
+
+    this.isStarting = true;
+    const attemptId = ++this.startAttemptId;
+    let acquiredStream = null;
+
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      acquiredStream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }
       });
-      
+
+      // If stopCamera() ran or another start superseded this request while awaiting permission
+      if (!this.isStarting || attemptId !== this.startAttemptId) {
+        this._stopMediaTracks(acquiredStream);
+        return false;
+      }
+
+      this.stream = acquiredStream;
       this.videoElement = videoElement;
       this.videoElement.srcObject = this.stream;
       this.onTelemetryUpdate = onTelemetryUpdate;
-      
-      // Wait for video to be ready
-      await new Promise((resolve) => {
-        this.videoElement.onloadedmetadata = () => {
-          this.videoElement.play();
-          resolve();
-        };
-      });
+
+      await this._waitForVideoReady(this.videoElement);
+
+      if (!this.isStarting || attemptId !== this.startAttemptId) {
+        this._stopMediaTracks(acquiredStream);
+        return false;
+      }
 
       // Set analysis canvas to lower resolution for performance
-      this.analysisCanvas.width = 320;
-      this.analysisCanvas.height = 180;
-      
+      if (this.analysisCanvas) {
+        this.analysisCanvas.width = 320;
+        this.analysisCanvas.height = 180;
+      }
+
+      this.lastFrameTime = 0;
       this.isActive = true;
+      this.isStarting = false;
       this.startAnalysisLoop();
-      
+
       return true;
     } catch (err) {
+      if (attemptId === this.startAttemptId) {
+        this.isStarting = false;
+        if (this.stream !== acquiredStream) {
+          this._stopMediaTracks(acquiredStream);
+        }
+        this.stopCamera();
+      } else {
+        this._stopMediaTracks(acquiredStream);
+      }
       console.error('Failed to start camera:', err);
       throw err;
     }
   }
 
   stopCamera() {
+    this.startAttemptId += 1;
+    this.isStarting = false;
     this.isActive = false;
+
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
+      this.animationFrameId = null;
     }
-    
+
     if (this.stream) {
-      this.stream.getTracks().forEach(track => track.stop());
+      this._stopMediaTracks(this.stream);
       this.stream = null;
     }
-    
+
     if (this.videoElement) {
+      this.videoElement.onloadedmetadata = null;
+      this.videoElement.onerror = null;
       this.videoElement.srcObject = null;
       this.videoElement = null;
     }
-    
+
     this.previousImageData = null;
     this.motionHistory = [];
     this.frameCount = 0;
+    this.lastTime = 0;
+    this.lastFrameTime = 0;
+    this.onTelemetryUpdate = null;
   }
 
   startAnalysisLoop() {
@@ -90,13 +222,26 @@ class VisionService {
   }
 
   analyzeFrame(timestamp) {
-    if (!this.videoElement || this.videoElement.readyState < 2) return;
+    if (
+      !this.isActive ||
+      !this.videoElement ||
+      this.videoElement.readyState < 2 ||
+      !this.analysisCanvas ||
+      !this.analysisCtx
+    ) {
+      return;
+    }
 
     const start = performance.now();
-    
-    // Draw video frame to hidden low-res canvas
-    this.analysisCtx.drawImage(this.videoElement, 0, 0, this.analysisCanvas.width, this.analysisCanvas.height);
-    const imageData = this.analysisCtx.getImageData(0, 0, this.analysisCanvas.width, this.analysisCanvas.height);
+
+    let imageData;
+    try {
+      // Draw video frame to hidden low-res canvas
+      this.analysisCtx.drawImage(this.videoElement, 0, 0, this.analysisCanvas.width, this.analysisCanvas.height);
+      imageData = this.analysisCtx.getImageData(0, 0, this.analysisCanvas.width, this.analysisCanvas.height);
+    } catch {
+      return;
+    }
     
     const brightness = calculateBrightness(imageData);
     const contrast = calculateContrast(imageData);
@@ -148,16 +293,29 @@ class VisionService {
   }
 
   captureSnapshot() {
-    if (!this.videoElement) return null;
-    
-    // High-res snapshot
-    const snapCanvas = document.createElement('canvas');
-    snapCanvas.width = this.videoElement.videoWidth;
-    snapCanvas.height = this.videoElement.videoHeight;
-    const ctx = snapCanvas.getContext('2d');
-    ctx.drawImage(this.videoElement, 0, 0);
-    
-    return snapCanvas.toDataURL('image/jpeg', 0.8);
+    if (!this.isActive || !this.videoElement) return null;
+
+    const readyState = this.videoElement.readyState ?? 0;
+    const width = this.videoElement.videoWidth || 0;
+    const height = this.videoElement.videoHeight || 0;
+    if (readyState < 2 || width <= 0 || height <= 0) {
+      return null;
+    }
+
+    try {
+      // High-res snapshot kept in browser memory only unless explicitly saved by user
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = width;
+      snapCanvas.height = height;
+      const ctx = snapCanvas.getContext('2d');
+      if (!ctx) return null;
+
+      ctx.drawImage(this.videoElement, 0, 0, width, height);
+      return snapCanvas.toDataURL('image/jpeg', 0.8);
+    } catch (err) {
+      console.error('Failed to capture webcam snapshot:', err);
+      return null;
+    }
   }
 
   /**

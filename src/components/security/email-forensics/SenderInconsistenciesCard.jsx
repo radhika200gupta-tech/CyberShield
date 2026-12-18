@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { 
   FiAlertTriangle, FiAlertOctagon, FiInfo, FiCheckCircle, 
-  FiFilter, FiArrowRight, FiShield, FiTag, FiCornerDownRight
+  FiShield, FiTag, FiCornerDownRight
 } from 'react-icons/fi';
 
 function getSeverityBadge(severity) {
@@ -38,18 +38,25 @@ function getSeverityBadge(severity) {
   }
 }
 
-export default function SenderInconsistenciesCard({ findings = [], senderDiscrepancies = {} }) {
+export default function SenderInconsistenciesCard({ findings = [] }) {
   const [filterSeverity, setFilterSeverity] = useState('all');
 
-  const filteredFindings = findings.filter(f => {
+  const filteredFindings = findings.filter((f) => {
     if (filterSeverity === 'all') return true;
-    return f.severity?.toLowerCase() === filterSeverity;
+    const sev = f.severity?.toLowerCase();
+    if (filterSeverity === 'info') {
+      return sev === 'info' || sev === 'informational';
+    }
+    return sev === filterSeverity;
   });
 
-  const highCount = findings.filter(f => f.severity === 'high').length;
-  const mediumCount = findings.filter(f => f.severity === 'medium').length;
-  const lowCount = findings.filter(f => f.severity === 'low').length;
-  const infoCount = findings.filter(f => f.severity === 'info').length;
+  const highCount = findings.filter((f) => f.severity?.toLowerCase() === 'high').length;
+  const mediumCount = findings.filter((f) => f.severity?.toLowerCase() === 'medium').length;
+  const lowCount = findings.filter((f) => f.severity?.toLowerCase() === 'low').length;
+  const infoCount = findings.filter((f) => {
+    const sev = f.severity?.toLowerCase();
+    return sev === 'info' || sev === 'informational';
+  }).length;
 
   return (
     <div className="bg-bg-elevated border border-border rounded-xl p-5 sm:p-6 shadow-sm space-y-5">

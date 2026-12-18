@@ -1,14 +1,146 @@
-import Tesseract from 'tesseract.js';
-import { analyzePhishingHeuristics, getRiskLevel } from '../utils/phishingHeuristics.js';
+import { createWorker } from 'tesseract.js';
+import { 
+  analyzePhishingHeuristics, 
+  getRiskLevel, 
+  extractWordsFromBlocks 
+} from '../utils/phishingHeuristics.js';
+
+/**
+ * Verify image decodability and apply offscreen canvas preprocessing
+ * for optimal optical character recognition without altering the original inspection view.
+ */
+export async function verifyAndPreprocessImage(file) {
+  return new Promise((resolve, reject) => {
+    // Pass-through in non-browser / SSR environment
+    if (typeof window === 'undefined' || typeof Image === 'undefined') {
+      resolve({
+        processedSource: file,
+        scaleFactor: 1,
+        naturalWidth: 0,
+        naturalHeight: 0
+      });
+      return;
+    }
+
+    let objectUrl;
+    try {
+      objectUrl = URL.createObjectURL(file);
+    } catch {
+      reject(new Error("Unable to create local URL for screenshot file."));
+      return;
+    }
+
+    const img = new Image();
+
+    img.onload = () => {
+      try {
+        const naturalWidth = img.naturalWidth || img.width;
+        const naturalHeight = img.naturalHeight || img.height;
+
+        if (naturalWidth === 0 || naturalHeight === 0) {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Screenshot has 0x0 dimensions and cannot be processed."));
+          return;
+        }
+
+        // Determine optimal OCR scaling factor
+        // Small screenshots (< 1000px) benefit from high-quality upscaling (up to 2.5x)
+        // Very large images (> 2400px) are scaled down to preserve memory and speed
+        let scaleFactor = 1;
+        if (naturalWidth < 1000) {
+          scaleFactor = Math.min(2.5, 1400 / naturalWidth);
+        } else if (naturalWidth > 2400) {
+          scaleFactor = 2400 / naturalWidth;
+        }
+
+        const targetWidth = Math.round(naturalWidth * scaleFactor);
+        const targetHeight = Math.round(naturalHeight * scaleFactor);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve({
+            processedSource: file,
+            scaleFactor: 1,
+            naturalWidth,
+            naturalHeight
+          });
+          return;
+        }
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+        // Preprocessing: mild contrast normalization to sharpen character boundaries
+        const imageData = ctx.getImageData(0, 0, targetWidth, targetHeight);
+        const data = imageData.data;
+        const contrastFactor = 1.15; // +15% contrast boost
+        const intercept = 128 * (1 - contrastFactor);
+
+        for (let i = 0; i < data.length; i += 4) {
+          const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          const adjusted = Math.min(255, Math.max(0, gray * contrastFactor + intercept));
+          data[i] = adjusted;
+          data[i + 1] = adjusted;
+          data[i + 2] = adjusted;
+        }
+        ctx.putImageData(imageData, 0, 0);
+
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(objectUrl);
+          if (blob) {
+            resolve({
+              processedSource: blob,
+              scaleFactor,
+              naturalWidth,
+              naturalHeight
+            });
+          } else {
+            resolve({
+              processedSource: canvas,
+              scaleFactor,
+              naturalWidth,
+              naturalHeight
+            });
+          }
+        }, 'image/png');
+
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve({
+          processedSource: file,
+          scaleFactor: 1,
+          naturalWidth: img.naturalWidth || 0,
+          naturalHeight: img.naturalHeight || 0
+        });
+      }
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Screenshot decode failed. The file appears to be corrupted, truncated, or an unreadable graphic format."));
+    };
+
+    img.src = objectUrl;
+  });
+}
 
 /**
  * Visual Phishing Detection Service
- * Coordinates optical character recognition (OCR) via Tesseract.js
+ * Coordinates optical character recognition (OCR) via Tesseract.js WASM worker
  * and runs explainable phishing heuristics on extracted text.
  */
 class VisualPhishingService {
   constructor() {
     this.isAnalyzing = false;
+    this.worker = null;
+    this.workerPromise = null;
+    this.activeLogger = null;
   }
 
   /**
@@ -60,6 +192,100 @@ class VisualPhishingService {
   }
 
   /**
+   * Get or initialize reusable Tesseract WASM worker instance
+   */
+  async getWorker(onProgress = () => {}) {
+    if (this.worker) {
+      return this.worker;
+    }
+
+    if (this.workerPromise) {
+      return this.workerPromise;
+    }
+
+    this.workerPromise = (async () => {
+      try {
+        onProgress('Initializing Tesseract OCR engine (WASM worker)...', 10);
+        const worker = await createWorker('eng', 1, {
+          logger: message => {
+            if (this.activeLogger) {
+              this.activeLogger(message);
+            }
+          }
+        });
+        this.worker = worker;
+        return worker;
+      } catch (err) {
+        this.worker = null;
+        throw err;
+      } finally {
+        this.workerPromise = null;
+      }
+    })();
+
+    return this.workerPromise;
+  }
+
+  /**
+   * Terminate and clean up Tesseract worker
+   */
+  async terminateWorker() {
+    if (this.worker) {
+      try {
+        await this.worker.terminate();
+      } catch (e) {
+        console.warn("Error terminating OCR worker:", e);
+      } finally {
+        this.worker = null;
+      }
+    }
+  }
+
+  /**
+   * Create an explicit OCR_FAILED result state
+   */
+  createFailedResult(file, errorMessage) {
+    const risk = getRiskLevel(0, false, 'OCR_FAILED');
+    return {
+      id: Date.now().toString(),
+      fileName: file?.name || 'unknown-screenshot',
+      fileSize: this.formatBytes(file?.size || 0),
+      status: 'OCR_FAILED',
+      text: '',
+      confidence: 0,
+      wordsCount: 0,
+      isUnreadable: true,
+      isInsufficientEvidence: false,
+      score: 0,
+      displayScore: 'N/A',
+      risk,
+      indicators: [],
+      matchingWords: [],
+      detectedUrls: [],
+      allRulesEvaluated: [],
+      scoringBreakdown: {
+        baseScore: 0,
+        compoundingBonus: 0,
+        rawScore: 0,
+        finalScore: 0,
+        isCapped: false,
+        detectedRules: []
+      },
+      textSignals: 0,
+      urlSignals: 0,
+      urgencyCount: 0,
+      credentialCount: 0,
+      urlCount: 0,
+      impersonationCount: 0,
+      financialCount: 0,
+      accountPressureCount: 0,
+      processingTime: '0.0',
+      date: new Date().toLocaleString(),
+      error: errorMessage
+    };
+  }
+
+  /**
    * Run OCR text extraction and heuristic analysis on an image file
    */
   async analyzeImage(file, onProgress = () => {}, onTimelineEvent = () => {}) {
@@ -80,49 +306,71 @@ class VisualPhishingService {
       onTimelineEvent({ 
         id: 'evt-load', 
         time: new Date().toLocaleTimeString(), 
-        msg: `Screenshot loaded: ${file.name}`, 
-        type: 'info' 
-      });
-      onTimelineEvent({ 
-        id: 'evt-init', 
-        time: new Date().toLocaleTimeString(), 
-        msg: 'Initializing Tesseract OCR engine (WASM worker)...', 
+        msg: `Screenshot loaded: ${file.name} (${this.formatBytes(file.size)})`, 
         type: 'info' 
       });
 
-      // Step 2: Execute OCR character recognition
-      const ocrResult = await Tesseract.recognize(
-        file,
-        'eng',
-        {
-          logger: message => {
-            if (message.status === 'recognizing text') {
-              const progressPct = Math.round(message.progress * 100);
-              onProgress(`Extracting visible text... ${progressPct}%`, progressPct);
-            } else if (message.status === 'loading tesseract core') {
-              onProgress('Loading optical engine...', 15);
-            } else if (message.status === 'initializing api') {
-              onProgress('Configuring character dictionary...', 30);
-            } else {
-              const pct = message.progress ? Math.round(message.progress * 100) : 0;
-              onProgress(message.status, pct);
-            }
-          }
+      // Step 2: Image decoding and preprocessing
+      onTimelineEvent({ 
+        id: 'evt-prep', 
+        time: new Date().toLocaleTimeString(), 
+        msg: 'Decoding image and preparing optimal resolution canvas...', 
+        type: 'info' 
+      });
+      onProgress('Verifying and preprocessing screenshot...', 15);
+
+      const { processedSource, scaleFactor, naturalWidth, naturalHeight } = 
+        await verifyAndPreprocessImage(file);
+
+      // Step 3: Initialize / acquire OCR worker
+      onTimelineEvent({ 
+        id: 'evt-init', 
+        time: new Date().toLocaleTimeString(), 
+        msg: `Initializing Tesseract OCR engine (Source dimensions: ${naturalWidth}×${naturalHeight}px)...`, 
+        type: 'info' 
+      });
+
+      // Set up progress logger for this specific analysis run
+      this.activeLogger = (message) => {
+        if (message.status === 'recognizing text') {
+          const progressPct = Math.round((message.progress || 0) * 100);
+          onProgress(`Extracting visible text... ${progressPct}%`, progressPct);
+        } else if (message.status === 'loading tesseract core') {
+          onProgress('Loading optical engine...', 25);
+        } else if (message.status === 'initializing api') {
+          onProgress('Configuring character dictionary...', 35);
+        } else {
+          const pct = message.progress ? Math.round(message.progress * 100) : 0;
+          onProgress(message.status, pct);
         }
+      };
+
+      const worker = await this.getWorker(onProgress);
+
+      // Step 4: Execute OCR recognition with blocks enabled
+      onProgress('Executing optical character recognition...', 40);
+      const ocrResult = await worker.recognize(
+        processedSource,
+        {},
+        { text: true, blocks: true }
       );
 
       const rawText = ocrResult?.data?.text?.trim() || "";
       const confidence = Math.round(ocrResult?.data?.confidence || 0);
-      const wordsCount = ocrResult?.data?.words?.length || 0;
+
+      // Extract words and bounding boxes, normalizing back to original image dimensions
+      const words = extractWordsFromBlocks(ocrResult?.data?.blocks, scaleFactor);
+      const rawWords = rawText ? rawText.split(/\s+/).filter(Boolean) : [];
+      const wordsCount = words.length > 0 ? words.length : rawWords.length;
 
       onTimelineEvent({ 
         id: 'evt-text', 
         time: new Date().toLocaleTimeString(), 
         msg: `Text extraction complete (${wordsCount} words, ${confidence}% confidence)`, 
-        type: 'success' 
+        type: wordsCount > 0 ? 'success' : 'warning' 
       });
 
-      // Step 3: Run explainable heuristics engine
+      // Step 5: Run explainable heuristics engine
       onTimelineEvent({ 
         id: 'evt-heur', 
         time: new Date().toLocaleTimeString(), 
@@ -130,10 +378,7 @@ class VisualPhishingService {
         type: 'info' 
       });
       
-      const analysis = analyzePhishingHeuristics(ocrResult);
-
-      // Check whether extracted text is insufficient to reach a conclusive judgment
-      const isInsufficientEvidence = analysis.indicators.length === 0 && (wordsCount < 3 || rawText.length < 8);
+      const analysis = analyzePhishingHeuristics(ocrResult, words);
 
       if (analysis.indicators.length > 0) {
         for (let idx = 0; idx < analysis.indicators.length; idx++) {
@@ -141,49 +386,49 @@ class VisualPhishingService {
           onTimelineEvent({
             id: `evt-ind-${idx}-${Date.now()}`,
             time: new Date().toLocaleTimeString(),
-            msg: `FLAGGED: ${indicator.category} [${indicator.severity.toUpperCase()}]`,
+            msg: `FLAGGED: ${indicator.category} [${indicator.severity.toUpperCase()}] — "${indicator.matchedText}"`,
             type: indicator.severity === 'High' ? 'error' : 'warning'
           });
         }
-      } else if (isInsufficientEvidence) {
+      } else if (analysis.status === 'INSUFFICIENT_EVIDENCE') {
         onTimelineEvent({ 
           id: 'evt-unreadable', 
           time: new Date().toLocaleTimeString(), 
-          msg: 'Insufficient readable text extracted to establish conclusive heuristic assessment. Marked INCONCLUSIVE.', 
+          msg: 'Insufficient readable text extracted to establish conclusive heuristic assessment. Marked INSUFFICIENT EVIDENCE.', 
           type: 'warning' 
         });
       } else {
         onTimelineEvent({ 
           id: 'evt-clean', 
           time: new Date().toLocaleTimeString(), 
-          msg: 'No standard phishing indicators flagged by current heuristics.', 
+          msg: `No standard phishing indicators flagged across ${wordsCount} readable words. Classified as LOW RISK.`, 
           type: 'success' 
         });
       }
 
       const processingTime = ((performance.now() - startTime) / 1000).toFixed(1);
-      const risk = getRiskLevel(analysis.score, isInsufficientEvidence);
 
       onTimelineEvent({ 
         id: 'evt-done', 
         time: new Date().toLocaleTimeString(), 
-        msg: `Analysis complete in ${processingTime}s — Assessment: ${risk.label}`, 
+        msg: `Analysis complete in ${processingTime}s — Assessment: ${analysis.risk.label} (${analysis.displayScore === 'N/A' ? 'N/A' : analysis.score + '/100'})`, 
         type: 'success' 
       });
 
-      // Step 4: Assemble comprehensive results payload
+      // Step 6: Assemble comprehensive results payload
       const finalResult = {
         id: Date.now().toString(),
         fileName: file.name,
         fileSize: this.formatBytes(file.size),
+        status: analysis.status,
         text: rawText,
         confidence,
         wordsCount,
         isUnreadable: wordsCount === 0 || rawText.length === 0,
-        isInsufficientEvidence,
-        score: isInsufficientEvidence ? 0 : analysis.score,
-        displayScore: isInsufficientEvidence ? 'N/A' : analysis.score,
-        risk,
+        isInsufficientEvidence: analysis.isInsufficientEvidence,
+        score: analysis.score,
+        displayScore: analysis.displayScore,
+        risk: analysis.risk,
         indicators: analysis.indicators,
         matchingWords: analysis.matchingWords,
         detectedUrls: analysis.detectedUrls,
@@ -195,6 +440,8 @@ class VisualPhishingService {
         credentialCount: analysis.credentialCount,
         urlCount: analysis.urlCount,
         impersonationCount: analysis.impersonationCount,
+        financialCount: analysis.financialCount,
+        accountPressureCount: analysis.accountPressureCount,
         processingTime,
         date: new Date().toLocaleString()
       };
@@ -204,6 +451,9 @@ class VisualPhishingService {
 
     } catch (err) {
       console.error("Visual Phishing OCR error:", err);
+      // Clean up damaged worker on error
+      await this.terminateWorker();
+
       onTimelineEvent({ 
         id: 'evt-err', 
         time: new Date().toLocaleTimeString(), 
@@ -212,6 +462,7 @@ class VisualPhishingService {
       });
       throw err;
     } finally {
+      this.activeLogger = null;
       this.isAnalyzing = false;
     }
   }
@@ -226,17 +477,20 @@ class VisualPhishingService {
         id: result.id,
         fileName: result.fileName,
         fileSize: result.fileSize,
+        status: result.status,
         score: result.score,
         displayScore: result.displayScore,
         date: result.date,
-        riskLabel: result.risk.label,
-        riskColor: result.risk.color,
-        topIndicator: result.indicators.length > 0 
+        riskLabel: result.risk?.label || 'UNKNOWN',
+        riskColor: result.risk?.color || 'text-text-muted',
+        topIndicator: result.indicators?.length > 0 
           ? result.indicators[0].category 
-          : result.isInsufficientEvidence 
-            ? 'Inconclusive / No Text' 
-            : 'Clean / Low Risk',
-        indicatorsCount: result.indicators.length
+          : result.status === 'INSUFFICIENT_EVIDENCE' 
+            ? 'Inconclusive / Insufficient Text' 
+            : result.status === 'OCR_FAILED'
+              ? 'OCR Processing Failed'
+              : 'Clean / Low Risk',
+        indicatorsCount: result.indicators?.length || 0
       };
       const updated = [lightweight, ...history.filter(h => h.id !== result.id)].slice(0, 10);
       localStorage.setItem('visualPhishingHistory', JSON.stringify(updated));

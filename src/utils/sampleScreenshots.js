@@ -110,6 +110,70 @@ export function generateSampleScreenshot(type) {
     ctx.fillText('Link: http://tinyurl.com/ad-login-sync', 70, 335);
     ctx.fillText('IT Support Department // Internal Compliance Team', 70, 360);
 
+  } else if (type === 'urgency-notice') {
+    // 5. Courier delivery status update with isolated urgency cue (Score: 20)
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(40, 30, 640, 420);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(40, 30, 640, 420);
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(40, 30, 640, 6);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 22px Arial, sans-serif';
+    ctx.fillText('Delivery Notification: Package Arrival Window', 70, 75);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '13px Arial, sans-serif';
+    ctx.fillText('Sender: Express Courier Service Network', 70, 105);
+
+    ctx.strokeStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(70, 120);
+    ctx.lineTo(650, 120);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = '15px Arial, sans-serif';
+    ctx.fillText('Dear Recipient,', 70, 155);
+    ctx.fillText('Your parcel shipment was rescheduled due to local transport delays.', 70, 185);
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 15px Arial, sans-serif';
+    ctx.fillText('Please select an updated delivery time within 24 hours to ensure receipt.', 70, 220);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '14px Arial, sans-serif';
+    ctx.fillText('Tracking Reference: EXP-849201. Ground shipment will resume on schedule.', 70, 260);
+    ctx.fillText('Standard ground transit will resume once scheduled.', 70, 290);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '12px Arial, sans-serif';
+    ctx.fillText('Customer Support: support@expresscourierservice.com', 70, 340);
+
+  } else if (type === 'blank-unreadable') {
+    // 4. Low-res abstract graphic without readable text (for Insufficient Evidence testing)
+    const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(0.5, '#1e293b');
+    grad.addColorStop(1, '#0b0f19');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Decorative geometric shapes with zero typography
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(360, 240, 80, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(180, 120, 360, 240);
   } else {
     // 3. Clean, safe order confirmation receipt
     ctx.fillStyle = '#0f172a';
@@ -152,8 +216,12 @@ export function generateSampleScreenshot(type) {
     ctx.fillText('Customer Support: support@techsupplies.com', 70, 365);
   }
 
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('Failed to generate sample screenshot image.'));
+        return;
+      }
       const fileName = `sample-${type}.png`;
       const file = new File([blob], fileName, { type: 'image/png' });
       resolve(file);

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { 
   FiMail, FiPlay, FiTrash2, FiHelpCircle, 
   FiFileText, FiAlertCircle, FiChevronDown, FiChevronUp 
@@ -8,14 +8,17 @@ import { SAMPLE_EMAILS } from '../../../data/sampleEmailHeaders';
 
 export default function EmailInputWorkspace({ onAnalyze, onClear, isAnalyzing, error, initialValue = '' }) {
   const [inputText, setInputText] = useState(initialValue);
+  const [prevInitialValue, setPrevInitialValue] = useState(initialValue);
   const [showGuide, setShowGuide] = useState(false);
   const [localError, setLocalError] = useState(null);
 
-  useEffect(() => {
+  if (initialValue !== prevInitialValue) {
+    setPrevInitialValue(initialValue);
     if (initialValue) {
       setInputText(initialValue);
+      setLocalError(null);
     }
-  }, [initialValue]);
+  }
 
   const handleAnalyze = () => {
     if (!inputText || !inputText.trim()) {

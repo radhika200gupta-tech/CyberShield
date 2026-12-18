@@ -81,7 +81,7 @@ export default function Login() {
       console.error('Authentication error:', err);
       const msg = err?.message || 'Authentication failed. Please check your credentials and try again.';
       setAuthError(msg);
-      showToast(msg, 'error');
+      showToast(msg, 'danger');
     } finally {
       setIsSubmitting(false);
     }

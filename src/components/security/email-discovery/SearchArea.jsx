@@ -5,12 +5,22 @@ import { SAMPLE_DISCOVERY_SCENARIOS } from '../../../data/sampleEmailDiscoveryDa
 export default function SearchArea({
   onAnalyze,
   onReset,
+  onRetry,
+  canRetry = false,
   isAnalyzing,
   error,
   initialEmail = ''
 }) {
   const [email, setEmail] = useState(initialEmail);
+  const [prevInitialEmail, setPrevInitialEmail] = useState(initialEmail);
   const [activeScenarioId, setActiveScenarioId] = useState('');
+
+  if (initialEmail !== prevInitialEmail) {
+    setPrevInitialEmail(initialEmail);
+    if (initialEmail) {
+      setEmail(initialEmail);
+    }
+  }
 
   const handleSubmit = (e) => {
     e?.preventDefault();
@@ -35,7 +45,7 @@ export default function SearchArea({
     <div className="bg-bg-elevated border border-border rounded-xl p-5 sm:p-6 shadow-sm space-y-4">
       
       {/* Search Form */}
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form onSubmit={handleSubmit} noValidate className="space-y-3">
         <label
           htmlFor="discovery-email-input"
           className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-text-muted"
@@ -98,11 +108,24 @@ export default function SearchArea({
         </div>
       </form>
 
-      {/* Error alert */}
+      {/* Error alert with optional Retry */}
       {error && (
-        <div className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 flex items-start gap-2.5 text-xs sm:text-sm text-rose-400 animate-fade-in">
-          <FiAlertCircle className="shrink-0 mt-0.5" size={15} />
-          <span>{error}</span>
+        <div role="alert" className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 flex flex-wrap items-center justify-between gap-2.5 text-xs sm:text-sm text-rose-400 animate-fade-in">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <FiAlertCircle className="shrink-0 mt-0.5" size={15} />
+            <span>{error}</span>
+          </div>
+          {canRetry && onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={isAnalyzing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 text-xs font-mono font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              <FiRefreshCw size={12} />
+              <span>Retry</span>
+            </button>
+          )}
         </div>
       )}
 

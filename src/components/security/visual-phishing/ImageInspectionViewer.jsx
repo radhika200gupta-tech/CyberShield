@@ -27,8 +27,9 @@ export default function ImageInspectionViewer({
     }
   }, []);
 
-  // Update natural dimensions on image load
+  // Update natural dimensions and reset zoom when a new screenshot loads
   const handleImageLoad = () => {
+    setZoomLevel(1);
     if (imgRef.current) {
       setImgDims({
         naturalWidth: imgRef.current.naturalWidth,
@@ -177,50 +178,63 @@ export default function ImageInspectionViewer({
       {/* Main Image Viewport */}
       <div 
         ref={containerRef}
-        className="relative flex-1 min-h-[380px] sm:min-h-[420px] max-h-[460px] p-4 flex items-center justify-center overflow-auto custom-scrollbar bg-bg/50"
+        className="relative flex-1 min-h-[380px] sm:min-h-[420px] max-h-[460px] p-4 flex overflow-auto custom-scrollbar bg-bg/50"
       >
         {imageUrl ? (
-          <div 
-            className="relative inline-block transition-transform duration-200 ease-out"
-            style={zoomLevel !== 1 ? { transform: `scale(${zoomLevel})`, transformOrigin: 'center center' } : undefined}
+          <div
+            className="m-auto shrink-0"
+            style={
+              renderedDims.width > 0 && renderedDims.height > 0
+                ? {
+                    width: renderedDims.width * zoomLevel,
+                    height: renderedDims.height * zoomLevel,
+                  }
+                : undefined
+            }
           >
-            <img 
-              ref={imgRef}
-              src={imageUrl} 
-              alt="Screenshot Under Inspection" 
-              onLoad={handleImageLoad}
-              className={`max-w-full max-h-[420px] object-contain rounded-lg shadow-xl border border-border/70 transition-all duration-300 block ${
-                isAnalyzing ? 'opacity-40 blur-[1px]' : 'opacity-100'
-              }`}
-            />
-            
-            {/* Visual Bounding Boxes Overlay */}
-            {showOverlay && !isAnalyzing && matchingWords.length > 0 && imgDims.naturalWidth > 0 && (
-              <div className="absolute inset-0 pointer-events-none">
-                {matchingWords.map((mw, i) => {
-                  const left = Math.max(0, mw.bbox.x0 * scaleX);
-                  const top = Math.max(0, mw.bbox.y0 * scaleY);
-                  const width = Math.max(20, (mw.bbox.x1 - mw.bbox.x0) * scaleX);
-                  const height = Math.max(14, (mw.bbox.y1 - mw.bbox.y0) * scaleY);
+            <div 
+              className="relative inline-block origin-top-left transition-transform duration-200 ease-out"
+              style={zoomLevel !== 1 ? { transform: `scale(${zoomLevel})` } : undefined}
+            >
+              <img 
+                ref={imgRef}
+                src={imageUrl} 
+                alt="Screenshot Under Inspection" 
+                onLoad={handleImageLoad}
+                className={`max-w-full max-h-[420px] object-contain rounded-lg shadow-xl border border-border/70 transition-all duration-300 block ${
+                  isAnalyzing ? 'opacity-40 blur-[1px]' : 'opacity-100'
+                }`}
+              />
+              
+              {/* Visual Bounding Boxes Overlay */}
+              {showOverlay && !isAnalyzing && matchingWords.length > 0 && imgDims.naturalWidth > 0 && (
+                <div className="absolute inset-0 pointer-events-none">
+                  {matchingWords.map((mw, i) => {
+                    if (!mw.bbox || typeof mw.bbox.x0 !== 'number') return null;
+                    const left = Math.max(0, mw.bbox.x0 * scaleX);
+                    const top = Math.max(0, mw.bbox.y0 * scaleY);
+                    const width = Math.max(20, (mw.bbox.x1 - mw.bbox.x0) * scaleX);
+                    const height = Math.max(14, (mw.bbox.y1 - mw.bbox.y0) * scaleY);
 
-                  return (
-                    <div 
-                      key={i}
-                      className="absolute border-2 border-danger bg-danger/25 shadow-[0_0_8px_rgba(240,68,82,0.6)] rounded pointer-events-auto group cursor-help transition-all hover:bg-danger/40 hover:z-20"
-                      style={{ left, top, width, height }}
-                    >
-                      {/* Floating Indicator Tooltip Badge */}
-                      <div className="absolute bottom-full left-0 mb-1 z-30 opacity-0 group-hover:opacity-100 transition-opacity bg-bg-elevated text-danger text-xs font-mono font-medium px-2 py-0.5 rounded border border-danger/40 shadow-xl whitespace-nowrap pointer-events-none">
-                        ⚠️ {mw.category}: "{mw.text}"
+                    return (
+                      <div 
+                        key={i}
+                        className="absolute border-2 border-danger bg-danger/25 shadow-[0_0_8px_rgba(240,68,82,0.6)] rounded pointer-events-auto group cursor-help transition-all hover:bg-danger/40 hover:z-20"
+                        style={{ left, top, width, height }}
+                      >
+                        {/* Floating Indicator Tooltip Badge */}
+                        <div className="absolute bottom-full left-0 mb-1 z-30 opacity-0 group-hover:opacity-100 transition-opacity bg-bg-elevated text-danger text-xs font-mono font-medium px-2 py-0.5 rounded border border-danger/40 shadow-xl whitespace-nowrap pointer-events-none">
+                          ⚠️ {mw.category}: "{mw.text}"
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         ) : (
-          <div className="text-center p-8 text-text-muted">
+          <div className="m-auto text-center p-8 text-text-muted">
             <p className="text-xs font-mono">No screenshot loaded in viewport.</p>
           </div>
         )}

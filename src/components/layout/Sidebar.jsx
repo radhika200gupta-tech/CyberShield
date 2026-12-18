@@ -30,6 +30,15 @@ export default function Sidebar({ isOpen, onClose }) {
     localStorage.setItem('cybershield_sidebar_collapsed', isCollapsed);
   }, [isCollapsed]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   const handleLogout = () => {
     logout();
     navigate(ROUTES.HOME);
@@ -40,9 +49,10 @@ export default function Sidebar({ isOpen, onClose }) {
   return (
     <>
       {isOpen && (
-        <div className="fixed inset-0 bg-black/60 z-40 lg:hidden" onClick={onClose} />
+        <div aria-hidden="true" className="fixed inset-0 bg-black/60 z-40 lg:hidden" onClick={onClose} />
       )}
       <aside
+        aria-label="Sidebar navigation"
         className={classNames(
           'fixed lg:sticky top-0 h-screen bg-bg-elevated border-r border-border flex flex-col z-50 transition-all duration-300 shrink-0',
           isCollapsed ? 'w-[76px]' : 'w-72',
@@ -55,18 +65,20 @@ export default function Sidebar({ isOpen, onClose }) {
           </div>
           
           <button 
+            type="button"
             className={classNames(
               "hidden lg:flex items-center justify-center text-text-muted hover:text-text-primary transition-colors shrink-0", 
               isCollapsed ? 'absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 bg-surface border border-border rounded-full shadow-sm z-50' : ''
             )} 
             onClick={toggleCollapse} 
-            aria-label="Toggle sidebar"
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!isCollapsed}
             title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
           >
             {isCollapsed ? <FiChevronRight size={14} /> : <FiChevronLeft size={20} />}
           </button>
 
-          <button className={classNames("lg:hidden text-text-muted shrink-0", isCollapsed ? "hidden" : "block")} onClick={onClose} aria-label="Close sidebar">
+          <button type="button" className={classNames("lg:hidden text-text-muted hover:text-text-primary transition-colors shrink-0", isCollapsed ? "hidden" : "block")} onClick={onClose} aria-label="Close sidebar">
             <FiX size={20} />
           </button>
         </div>
@@ -75,13 +87,13 @@ export default function Sidebar({ isOpen, onClose }) {
           {SIDEBAR_SECTIONS.map((section) => (
             <div key={section.category} className="space-y-1.5">
               {!isCollapsed ? (
-                <h3 className="px-3 text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2 select-none leading-snug break-words">
+                <p className="px-3 text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-2 select-none leading-snug break-words">
                   {section.category}
-                </h3>
+                </p>
               ) : (
-                <div className="h-px w-6 mx-auto bg-border/80 my-3" />
+                <div aria-hidden="true" className="h-px w-6 mx-auto bg-border/80 my-3" />
               )}
-              <nav className="space-y-0.5">
+              <nav aria-label={section.category} className="space-y-0.5">
                 {section.links.map((link) => {
                   const Icon = ICONS[link.icon] || FiShield;
                   return (
@@ -168,6 +180,7 @@ export default function Sidebar({ isOpen, onClose }) {
             </NavLink>
             
             <button
+              type="button"
               onClick={handleLogout}
               title={isCollapsed ? "Log Out" : undefined}
               className={classNames("group w-full flex items-center px-3 py-2.5 rounded-lg text-sm font-medium text-text-secondary hover:text-danger hover:bg-danger/10 transition-colors relative", isCollapsed ? 'justify-center' : 'gap-3')}

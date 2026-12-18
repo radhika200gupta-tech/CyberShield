@@ -29,18 +29,40 @@ export default function EvidenceMatrix({ result }) {
       </div>
       
       <div className="p-4 flex flex-col gap-2">
-        <p className="text-xs text-text-secondary leading-relaxed mb-2">
-          Transparent evaluation of deterministic text patterns checked against the extracted screenshot content:
-        </p>
+        {result.isInsufficientEvidence ? (
+          <div className="mb-2 p-3 rounded-lg bg-warning/10 border border-warning/30 text-xs text-text-secondary leading-relaxed flex items-start gap-2.5">
+            <FiAlertTriangle className="text-warning shrink-0 mt-0.5" size={15} />
+            <div>
+              <strong className="text-warning block font-semibold mb-0.5">Inconclusive Evaluation Warning</strong>
+              Fewer than 3 readable words were extracted from this screenshot. "NOT FOUND" verdicts below reflect a lack of extractable text evidence, NOT confirmed safety.
+            </div>
+          </div>
+        ) : detectedCount === 0 ? (
+          <div className="mb-2 p-3 rounded-lg bg-success/10 border border-success/30 text-xs text-text-secondary leading-relaxed flex items-start gap-2.5">
+            <span className="text-success font-bold mt-0.5">✓</span>
+            <div>
+              <strong className="text-success block font-semibold mb-0.5">Clean Heuristic Evaluation</strong>
+              All 7 transparent rules were checked against the extracted text. No social engineering, credential harvesting, or deceptive cues were identified.
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-text-secondary leading-relaxed mb-2">
+            Transparent evaluation of deterministic text patterns checked against the extracted screenshot content:
+          </p>
+        )}
 
         <div className="flex flex-col divide-y divide-border/40">
           {result.allRulesEvaluated.map((rule) => {
             const isExpanded = expandedRule === rule.id;
+            const panelId = `rule-details-${rule.id}`;
             return (
               <div key={rule.id} className="py-2.5 first:pt-0 last:pb-0 flex flex-col gap-2">
-                <div 
+                <button
+                  type="button"
                   onClick={() => toggleExpand(rule.id)}
-                  className="flex items-center justify-between gap-3 cursor-pointer group hover:bg-surface/30 p-1.5 rounded transition-colors"
+                  aria-expanded={isExpanded}
+                  aria-controls={panelId}
+                  className="w-full text-left flex items-center justify-between gap-3 cursor-pointer group hover:bg-surface/30 p-1.5 rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
                 >
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     {rule.detected ? (
@@ -75,15 +97,15 @@ export default function EvidenceMatrix({ result }) {
                     }`}>
                       {rule.detected ? 'DETECTED' : 'NOT FOUND'}
                     </span>
-                    <button className="text-text-muted group-hover:text-text-primary transition-colors cursor-pointer">
+                    <span aria-hidden="true" className="text-text-muted group-hover:text-text-primary transition-colors">
                       {isExpanded ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
-                    </button>
+                    </span>
                   </div>
-                </div>
+                </button>
 
                 {/* Collapsible rule explanation */}
                 {isExpanded && (
-                  <div className="ml-4 pl-3 border-l-2 border-accent/40 bg-surface/30 p-3 rounded-r-lg space-y-2 text-xs animate-fade-in">
+                  <div id={panelId} className="ml-4 pl-3 border-l-2 border-accent/40 bg-surface/30 p-3 rounded-r-lg space-y-2 text-xs animate-fade-in">
                     <div>
                       <span className="text-xs font-semibold uppercase tracking-wider text-text-muted block">Pattern Description:</span>
                       <p className="text-xs text-text-secondary leading-relaxed mt-0.5">{rule.description}</p>
