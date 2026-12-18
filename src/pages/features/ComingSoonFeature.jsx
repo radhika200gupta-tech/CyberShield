@@ -38,8 +38,8 @@ function AICopilotPreview() {
 // To restore Real-Time Threat Intelligence or Live Cyber Threat Map on the
 // live website, set the respective constant below to true.
 // ============================================================================
-export const ENABLE_THREAT_INTEL = false;
-export const ENABLE_THREAT_MAP = false;
+export const ENABLE_THREAT_INTEL = true;
+export const ENABLE_THREAT_MAP = true;
 
 export function LiveThreatMapPreview({ isCompact = false }) {
   if (!ENABLE_THREAT_MAP) return null;

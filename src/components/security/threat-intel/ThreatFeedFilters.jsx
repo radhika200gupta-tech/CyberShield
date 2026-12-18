@@ -1,5 +1,4 @@
-import React from 'react';
-import { FiSearch, FiFilter, FiDownload, FiRotateCcw, FiX, FiCheck } from 'react-icons/fi';
+import { FiSearch, FiFilter, FiDownload, FiRotateCcw, FiX } from 'react-icons/fi';
 import Button from '../../common/Button';
 
 export default function ThreatFeedFilters({
