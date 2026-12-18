@@ -11,7 +11,7 @@ function renderWorkspace() {
   );
 }
 
-describe('InvestigationWorkspace BoundaryDNS REST workflow', () => {
+describe('InvestigationWorkspace Live Threat Intelligence workflow', () => {
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -19,71 +19,75 @@ describe('InvestigationWorkspace BoundaryDNS REST workflow', () => {
     vi.restoreAllMocks();
   });
 
-  it('disables submit when empty and validates invalid domain format before calling BoundaryDNS API', async () => {
-    const boundaryFetch = vi.fn();
-    globalThis.fetch = vi.fn((url, opts) => {
-      if (String(url).includes('/api/health')) {
-        return Promise.resolve({ ok: true, json: async () => ({ ok: true, apiConfigured: false }) });
-      }
-      return boundaryFetch(url, opts);
+  it('renders Live Threat Intelligence Lookup exactly once with no BoundaryDNS section', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, apiConfigured: true }),
     });
+    globalThis.fetch = fetchMock;
 
     renderWorkspace();
-    const checkBtn = screen.getByRole('button', { name: /Check Domain/i });
-    expect(checkBtn).toBeDisabled();
 
-    const input = screen.getByPlaceholderText(/Enter domain or URL to evaluate/i);
-    fireEvent.change(input, { target: { value: 'invalid host' } });
-    fireEvent.click(checkBtn);
+    // Live Threat Intelligence Lookup renders once with all expected Screenshot 2 UI elements
+    expect(screen.getAllByText('Live Threat Intelligence Lookup')).toHaveLength(1);
+    expect(screen.getByText('LIVE INTEL')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /New Analysis/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Analyze/i })).toBeInTheDocument();
+    expect(screen.getByText('Threat Intelligence Findings')).toBeInTheDocument();
+    expect(screen.getByText('Threat Activity Globe')).toBeInTheDocument();
+    expect(screen.getByText('Investigation Actions')).toBeInTheDocument();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Invalid domain format/i);
-    expect(boundaryFetch).not.toHaveBeenCalled();
+    expect(await screen.findByText('API Connected')).toBeInTheDocument();
+
+    // BoundaryDNS UI and API calls are completely absent
+    expect(screen.queryByText(/BoundaryDNS/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Check Domain/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/dns\.boundarylogiclabs\.com/i)).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('boundarylogiclabs'),
+      expect.anything()
+    );
   });
 
-  it('shows loading state, renders BoundaryDNS threat verdict, and recovers from failure via Retry', async () => {
-    const boundaryFetch = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 429,
-        json: async () => ({ error: 'Too many requests' }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({
-          domain: 'phish-login.example',
-          blocked: true,
-          action: 'block',
-          reason: 'Known credential harvester',
-        }),
-      });
-
-    globalThis.fetch = vi.fn((url, opts) => {
+  it('runs VirusTotal threat lookup via /api/threat-lookup and filters findings', async () => {
+    globalThis.fetch = vi.fn((url) => {
       if (String(url).includes('/api/health')) {
-        return Promise.resolve({ ok: true, json: async () => ({ ok: true, apiConfigured: false }) });
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ ok: true, apiConfigured: true }),
+        });
       }
-      return boundaryFetch(url, opts);
+      if (String(url).includes('/api/threat-lookup')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            found: true,
+            target: 'phish-login.example',
+            targetType: 'domain',
+            provider: 'VirusTotal API v3',
+            riskStatus: 'Malicious',
+            stats: { malicious: 3, suspicious: 1, harmless: 60, undetected: 4, total: 68 },
+            categories: ['Phishing'],
+            findings: [
+              { engine: 'Kaspersky', status: 'Malicious', category: 'phishing', source: 'Kaspersky' },
+              { engine: 'ESET', status: 'Clean', category: 'clean', source: 'ESET' },
+            ],
+            checkedAt: '2026-12-18T12:00:00.000Z',
+          }),
+        });
+      }
+      return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));
     });
 
     renderWorkspace();
 
-    const input = screen.getByPlaceholderText(/Enter domain or URL to evaluate/i);
-    fireEvent.change(input, { target: { value: 'https://phish-login.example/auth' } });
-    fireEvent.click(screen.getByRole('button', { name: /Check Domain/i }));
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/rate limit/i);
-
-    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
+    const input = screen.getByPlaceholderText(/Enter domain or URL \(e\.g\. example\.com\)/i);
+    fireEvent.change(input, { target: { value: 'phish-login.example' } });
+    fireEvent.click(screen.getByRole('button', { name: /Analyze/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/BLOCKED \/ THREAT DETECTED/i)).toBeInTheDocument();
+      expect(screen.getByText('4 / 68 flagged')).toBeInTheDocument();
     });
-    expect(screen.getByText(/Known credential harvester/i)).toBeInTheDocument();
-    expect(boundaryFetch).toHaveBeenCalledWith(
-      'https://dns.boundarylogiclabs.com/check?name=phish-login.example',
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    expect(screen.getByText('2 entries')).toBeInTheDocument();
   });
 });
