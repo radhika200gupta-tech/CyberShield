@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { 
   FiCopy, FiCheck, FiChevronLeft, FiChevronRight, 
-  FiExternalLink, FiMaximize2, FiAlertOctagon, FiAlertTriangle, FiInfo, FiShield, FiCpu
+  FiMaximize2, FiAlertOctagon, FiAlertTriangle, FiInfo, FiShield, FiCpu
 } from 'react-icons/fi';
 
 export default function ThreatFeedTable({

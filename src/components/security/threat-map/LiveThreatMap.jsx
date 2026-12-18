@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { 
   FiMap, FiRefreshCw, FiWifiOff, FiCheckCircle, FiClock, 
-  FiInfo, FiX, FiActivity, FiArrowRight, FiGlobe, FiAlertTriangle 
+  FiInfo, FiX, FiActivity, FiArrowRight 
 } from 'react-icons/fi';
 import Button from '../../common/Button';
 import InteractiveWorldMap from './InteractiveWorldMap';
@@ -36,15 +36,58 @@ export default function LiveThreatMap({ isCompact = false }) {
   // Selected threat for inspector & marker focus
   const [selectedThreat, setSelectedThreat] = useState(incomingThreat || null);
   const [showHandoffBanner, setShowHandoffBanner] = useState(Boolean(incomingThreat));
+  const [prevIncomingThreat, setPrevIncomingThreat] = useState(incomingThreat);
+  const isMountedRef = useRef(true);
+  const abortControllerRef = useRef(null);
+
+  if (incomingThreat !== prevIncomingThreat) {
+    setPrevIncomingThreat(incomingThreat);
+    if (incomingThreat) {
+      setSelectedThreat(incomingThreat);
+      setShowHandoffBanner(true);
+    }
+  }
 
   // Location Scope State ({ type: 'global' | 'country' | 'city', name, code, count })
   const [selectedLocation, setSelectedLocation] = useState({ type: 'global', name: 'Global View' });
   const [cameraTarget, setCameraTarget] = useState(null);
 
+  const applyFeedResult = useCallback(async (result, signal) => {
+    if (result.success && result.data && result.data.length > 0) {
+      const enriched = await enrichThreatsAsync(result.data, (progressBatch) => {
+        if (isMountedRef.current && !signal?.aborted) {
+          setThreats(progressBatch);
+        }
+      });
+      if (!isMountedRef.current || signal?.aborted) return;
+
+      setThreats(enriched);
+      setLastFetchedAt(result.fetchedAt);
+      setConnectionStatus('CONNECTED');
+      setFetchError(null);
+
+      setSelectedThreat(prev => {
+        if (!prev && !incomingThreat && enriched.length > 0) {
+          return enriched[0];
+        }
+        return prev;
+      });
+    } else {
+      setConnectionStatus('ERROR');
+      setFetchError(result.error || 'Failed to connect to URLhaus threat intelligence feed.');
+    }
+  }, [incomingThreat]);
+
   /**
    * Load feed data from abuse.ch URLhaus and enrich with geolocation
    */
   const loadFeed = useCallback(async (isManual = false) => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     if (isManual) {
       setIsRefreshing(true);
     } else {
@@ -53,47 +96,47 @@ export default function LiveThreatMap({ isCompact = false }) {
     setFetchError(null);
 
     try {
-      const result = await fetchThreatIntelligenceFeed({ byteLimit: 65536 });
-      if (result.success && result.data && result.data.length > 0) {
-        // Enrich threat records with verified IP / domain geolocation
-        const enriched = await enrichThreatsAsync(result.data, (progressBatch) => {
-          setThreats(progressBatch);
-        });
-
-        setThreats(enriched);
-        setLastFetchedAt(result.fetchedAt);
-        setConnectionStatus('CONNECTED');
-
-        setSelectedThreat(prev => {
-          if (!prev && !incomingThreat && enriched.length > 0) {
-            return enriched[0];
-          }
-          return prev;
-        });
-      } else {
-        setConnectionStatus('ERROR');
-        setFetchError(result.error || 'Failed to connect to URLhaus threat intelligence feed.');
-      }
+      const result = await fetchThreatIntelligenceFeed({ byteLimit: 65536, signal: controller.signal });
+      if (!isMountedRef.current || controller.signal.aborted) return;
+      await applyFeedResult(result, controller.signal);
     } catch (err) {
+      if (!isMountedRef.current || err?.name === 'AbortError') return;
       setConnectionStatus('ERROR');
       setFetchError(err.message || 'Network error: could not connect to threat intelligence feed.');
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (isMountedRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
-  }, [incomingThreat]);
+  }, [applyFeedResult]);
 
   useEffect(() => {
-    loadFeed(false);
-  }, [loadFeed]);
+    isMountedRef.current = true;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
-  // Synchronize incoming threat passed via React Router navigation state
-  useEffect(() => {
-    if (incomingThreat) {
-      setSelectedThreat(incomingThreat);
-      setShowHandoffBanner(true);
-    }
-  }, [incomingThreat]);
+    fetchThreatIntelligenceFeed({ byteLimit: 65536, signal: controller.signal })
+      .then((result) => {
+        if (!isMountedRef.current || controller.signal.aborted) return null;
+        return applyFeedResult(result, controller.signal);
+      })
+      .catch((err) => {
+        if (!isMountedRef.current || err?.name === 'AbortError') return;
+        setConnectionStatus('ERROR');
+        setFetchError(err.message || 'Network error: could not connect to threat intelligence feed.');
+      })
+      .finally(() => {
+        if (isMountedRef.current) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      isMountedRef.current = false;
+      controller.abort();
+    };
+  }, [applyFeedResult]);
 
   // Available locations aggregated from active dataset
   const availableLocations = useMemo(() => {
@@ -293,6 +336,24 @@ export default function LiveThreatMap({ isCompact = false }) {
           CyberShield plots confirmed hosting servers and IP infrastructure associated with reported malicious URLs. In accordance with forensic integrity standards, server locations represent physical data center and IP allocations, <strong>not</strong> the verified physical origin or nationality of the attacker. Indicators lacking verifiable IP geolocation remain unmapped to prevent speculative attribution.
         </div>
       </div>
+
+      {fetchError && !isLoading && (
+        <div role="alert" className="bg-[#EF4444]/10 border border-[#EF4444]/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-[#FCA5A5]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FiWifiOff className="text-[#EF4444] shrink-0" size={16} />
+            <span className="break-words">{fetchError}</span>
+          </div>
+          <Button
+            onClick={() => loadFeed(true)}
+            disabled={isRefreshing}
+            variant="outline"
+            size="sm"
+            className="text-xs font-semibold border-[#EF4444]/40 text-[#FCA5A5] hover:bg-[#EF4444]/20 cursor-pointer shrink-0"
+          >
+            Retry Feed
+          </Button>
+        </div>
+      )}
 
       {/* 3. INCOMING THREAT HANDOFF BANNER (if navigated from Threat Intel) */}
       {showHandoffBanner && incomingThreat && (

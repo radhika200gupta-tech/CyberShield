@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { 
-  FiSearch, FiList, FiCopy, FiCheck, FiCpu, FiExternalLink, 
-  FiMapPin, FiActivity, FiAlertCircle 
+  FiSearch, FiList, FiCopy, FiCheck, FiCpu, 
+  FiMapPin, FiAlertCircle 
 } from 'react-icons/fi';
 import Button from '../../common/Button';
 

@@ -279,17 +279,9 @@ export function enrichThreatRecordSync(threat) {
   const host = threat.evidence?.host || '';
   const isIp = threat.evidence?.isIpAddress || false;
 
-  let geo = null;
-
-  if (isIp) {
-    if (inMemoryGeoCache.has(host)) {
-      geo = inMemoryGeoCache.get(host);
-    } else {
-      geo = lookupLocalSubnet(host);
-    }
-  } else {
-    geo = lookupCcTld(host);
-  }
+  const geo = isIp
+    ? (inMemoryGeoCache.has(host) ? inMemoryGeoCache.get(host) : lookupLocalSubnet(host))
+    : lookupCcTld(host);
 
   if (geo && geo.latitude !== null && geo.longitude !== null) {
     const coords = projectCoordinates(geo.latitude, geo.longitude);

@@ -1,8 +1,8 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  FiPlus, FiMinus, FiMaximize2, FiRotateCcw, FiLayers, 
-  FiAlertTriangle, FiGlobe, FiInfo, FiActivity, FiCrosshair
+  FiPlus, FiMinus, FiRotateCcw, 
+  FiInfo
 } from 'react-icons/fi';
 import { WORLD_MAP_PATH } from '../../common/WorldMapData';
 
@@ -11,21 +11,21 @@ export default function InteractiveWorldMap({
   selectedThreat = null,
   onSelectThreat,
   cameraTarget,
-  onResetView,
-  isLoading = false
+  onResetView
 }) {
   const containerRef = useRef(null);
 
   // ViewBox pan & zoom state
   // Default world: x: 0, y: 0, width: 800, height: 400
   const [viewBox, setViewBox] = useState({ x: 0, y: 0, width: 800, height: 400 });
+  const [prevCameraTarget, setPrevCameraTarget] = useState(cameraTarget);
   const [isPanning, setIsPanning] = useState(false);
   const [startPoint, setStartPoint] = useState({ x: 0, y: 0 });
   const [hoveredThreat, setHoveredThreat] = useState(null);
-  const [activeTooltip, setActiveTooltip] = useState(null);
 
   // Sync camera when cameraTarget changes (e.g. user selected a location)
-  useEffect(() => {
+  if (cameraTarget !== prevCameraTarget) {
+    setPrevCameraTarget(cameraTarget);
     if (cameraTarget) {
       setViewBox({
         x: cameraTarget.x,
@@ -34,7 +34,7 @@ export default function InteractiveWorldMap({
         height: cameraTarget.height
       });
     }
-  }, [cameraTarget]);
+  }
 
   // Current Zoom Level calculation
   const currentZoom = useMemo(() => {
