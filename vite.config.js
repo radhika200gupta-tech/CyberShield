@@ -1,9 +1,9 @@
+
 /* global process */
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import threatFeedHandler from './api/urlhaus-feed.js';
 
-// https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
 
@@ -19,6 +19,7 @@ export default defineConfig(({ mode }) => {
         },
       },
     ],
+
     server: {
       proxy: {
         '/api/urlhaus-api': {
@@ -29,13 +30,24 @@ export default defineConfig(({ mode }) => {
             ? { 'Auth-Key': env.URLHAUS_AUTH_KEY }
             : {},
         },
+
+        '/api/health': {
+          target: 'http://127.0.0.1:5000',
+          changeOrigin: true,
+        },
+
+        '/api/threat-lookup': {
+          target: 'http://127.0.0.1:5000',
+          changeOrigin: true,
+        },
       },
     },
     test: {
       environment: 'jsdom',
       globals: true,
       setupFiles: './src/test/setup.js',
-      include: ['src/**/*.{test,spec}.{js,jsx}'],
+      css: true,
+      include: ['src/**/*.{test,spec}.{js,jsx}', 'tests/**/*.{test,spec}.{js,jsx}'],
     },
   };
 });

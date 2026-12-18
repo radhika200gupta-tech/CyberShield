@@ -20,8 +20,13 @@ describe('InvestigationWorkspace BoundaryDNS REST workflow', () => {
   });
 
   it('disables submit when empty and validates invalid domain format before calling BoundaryDNS API', async () => {
-    const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock;
+    const boundaryFetch = vi.fn();
+    globalThis.fetch = vi.fn((url, opts) => {
+      if (String(url).includes('/api/health')) {
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true, apiConfigured: false }) });
+      }
+      return boundaryFetch(url, opts);
+    });
 
     renderWorkspace();
     const checkBtn = screen.getByRole('button', { name: /Check Domain/i });
@@ -32,11 +37,11 @@ describe('InvestigationWorkspace BoundaryDNS REST workflow', () => {
     fireEvent.click(checkBtn);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Invalid domain format/i);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(boundaryFetch).not.toHaveBeenCalled();
   });
 
   it('shows loading state, renders BoundaryDNS threat verdict, and recovers from failure via Retry', async () => {
-    globalThis.fetch = vi
+    const boundaryFetch = vi
       .fn()
       .mockResolvedValueOnce({
         ok: false,
@@ -54,6 +59,13 @@ describe('InvestigationWorkspace BoundaryDNS REST workflow', () => {
         }),
       });
 
+    globalThis.fetch = vi.fn((url, opts) => {
+      if (String(url).includes('/api/health')) {
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true, apiConfigured: false }) });
+      }
+      return boundaryFetch(url, opts);
+    });
+
     renderWorkspace();
 
     const input = screen.getByPlaceholderText(/Enter domain or URL to evaluate/i);
@@ -69,7 +81,7 @@ describe('InvestigationWorkspace BoundaryDNS REST workflow', () => {
       expect(screen.getByText(/BLOCKED \/ THREAT DETECTED/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/Known credential harvester/i)).toBeInTheDocument();
-    expect(globalThis.fetch).toHaveBeenCalledWith(
+    expect(boundaryFetch).toHaveBeenCalledWith(
       'https://dns.boundarylogiclabs.com/check?name=phish-login.example',
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
