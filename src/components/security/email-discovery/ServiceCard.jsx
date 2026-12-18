@@ -240,7 +240,7 @@ export default function ServiceCard({ service }) {
   }
 
   return (
-    <div className={`p-4 sm:p-5 rounded-xl border bg-bg-surface transition-all duration-200 flex flex-col justify-between shadow-sm hover:shadow-md ${statusInfo.cardBorder}`}>
+    <div className={`w-full h-full min-w-0 p-4 sm:p-5 rounded-xl border bg-bg-surface transition-all duration-200 flex flex-col justify-between shadow-sm hover:shadow-md ${statusInfo.cardBorder}`}>
       
       {/* 1. What was checked? (Service Icon, Name, Category, Status Badge) */}
       <div className="space-y-3">

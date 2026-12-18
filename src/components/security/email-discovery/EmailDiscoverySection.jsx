@@ -156,7 +156,7 @@ export default function EmailDiscoverySection({
   return (
     <div 
       id="investigate-sender-stage" 
-      className="bg-bg-elevated border border-border rounded-xl shadow-sm overflow-hidden transition-all duration-200"
+      className="w-full min-w-0 bg-bg-elevated border border-border rounded-xl shadow-sm overflow-hidden transition-all duration-200"
     >
       {/* 1. COMPACT SECTION HEADER (Requirement 3) */}
       <div className="p-4 sm:p-5 border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-bg-surface/60">
@@ -452,7 +452,7 @@ export default function EmailDiscoverySection({
                         Public Profiles & Online Services ({publicProfileServices.length})
                       </h4>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch w-full">
                       {publicProfileServices.map((service) => (
                         <ServiceCard key={service.id} service={service} />
                       ))}
@@ -469,7 +469,7 @@ export default function EmailDiscoverySection({
                         Email Security & Cryptographic Registries ({emailSecurityServices.length})
                       </h4>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch w-full">
                       {emailSecurityServices.map((service) => (
                         <ServiceCard key={service.id} service={service} />
                       ))}
