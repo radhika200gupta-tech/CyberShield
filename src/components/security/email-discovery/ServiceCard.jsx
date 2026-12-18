@@ -243,16 +243,16 @@ export default function ServiceCard({ service }) {
     <div className={`w-full h-full min-w-0 p-4 sm:p-5 rounded-xl border bg-bg-surface transition-all duration-200 flex flex-col justify-between shadow-sm hover:shadow-md ${statusInfo.cardBorder}`}>
       
       {/* 1. What was checked? (Service Icon, Name, Category, Status Badge) */}
-      <div className="space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex-1 flex flex-col gap-3 min-w-0">
+        <div className="flex items-start justify-between gap-2.5 min-h-[48px]">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             {/* Brand Logo */}
             <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${brand.bgColor} ${brand.color}`}>
               <BrandIcon size={18} />
             </div>
 
-            <div className="min-w-0">
-              <h4 className="text-sm sm:text-base font-semibold text-text-primary truncate">
+            <div className="min-w-0 flex-1">
+              <h4 className="text-sm sm:text-base font-semibold text-text-primary leading-snug break-words">
                 {service.name}
               </h4>
               <p className="text-xs text-text-muted truncate">
@@ -269,7 +269,7 @@ export default function ServiceCard({ service }) {
         </div>
 
         {/* 2. What does the result actually mean? */}
-        <div className="text-sm text-text-secondary leading-relaxed">
+        <div className="flex-1 text-sm text-text-secondary leading-relaxed break-words">
           <p>{service.explanation}</p>
           {service.status === 'NO_MATCH' && (
             <p className="text-xs text-text-muted italic mt-1.5">
@@ -279,9 +279,9 @@ export default function ServiceCard({ service }) {
         </div>
 
         {/* 3. What can the user do next? */}
-        <div className="pt-2.5 border-t border-border/40 text-xs sm:text-sm text-text-secondary flex items-start gap-1.5 leading-relaxed">
+        <div className="pt-2.5 border-t border-border/40 text-xs sm:text-sm text-text-secondary flex items-start gap-1.5 leading-relaxed min-h-[52px]">
           <FiCornerDownRight className="text-accent shrink-0 mt-0.5" size={13} />
-          <span><strong className="text-text-primary font-medium">Next:</strong> {nextStepAdvice}</span>
+          <span className="break-words"><strong className="text-text-primary font-medium">Next:</strong> {nextStepAdvice}</span>
         </div>
       </div>
 

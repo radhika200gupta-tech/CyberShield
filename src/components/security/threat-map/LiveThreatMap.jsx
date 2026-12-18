@@ -54,11 +54,25 @@ export default function LiveThreatMap({ isCompact = false }) {
 
   const applyFeedResult = useCallback(async (result, signal) => {
     if (result.success && result.data && result.data.length > 0) {
-      const enriched = await enrichThreatsAsync(result.data, (progressBatch) => {
-        if (isMountedRef.current && !signal?.aborted) {
-          setThreats(progressBatch);
-        }
-      });
+      const enriched = await enrichThreatsAsync(
+        result.data,
+        (progressBatch) => {
+          if (isMountedRef.current && !signal?.aborted) {
+            setThreats(progressBatch);
+            setLastFetchedAt(result.fetchedAt);
+            setConnectionStatus('CONNECTED');
+            setFetchError(null);
+            setIsLoading(false);
+            setSelectedThreat((prev) => {
+              if (!prev && !incomingThreat && progressBatch.length > 0) {
+                return progressBatch[0];
+              }
+              return prev;
+            });
+          }
+        },
+        { signal, maxLiveLookups: isCompact ? 5 : 20 }
+      );
       if (!isMountedRef.current || signal?.aborted) return;
 
       setThreats(enriched);
@@ -76,7 +90,7 @@ export default function LiveThreatMap({ isCompact = false }) {
       setConnectionStatus('ERROR');
       setFetchError(result.error || 'Failed to connect to URLhaus threat intelligence feed.');
     }
-  }, [incomingThreat]);
+  }, [incomingThreat, isCompact]);
 
   /**
    * Load feed data from abuse.ch URLhaus and enrich with geolocation

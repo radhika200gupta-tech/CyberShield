@@ -127,6 +127,22 @@ function renderDashboard(initialEntries = [ROUTES.DASHBOARD]) {
                 path={ROUTES.AI_COPILOT}
                 element={<div data-testid="copilot-route">Copilot Route</div>}
               />
+              <Route
+                path={ROUTES.VISUAL_PHISHING}
+                element={<div data-testid="visual-phishing-route">Visual Phishing Route</div>}
+              />
+              <Route
+                path={ROUTES.EMAIL_FORENSICS}
+                element={<div data-testid="email-forensics-route">Email Forensics Route</div>}
+              />
+              <Route
+                path={ROUTES.WEBCAM_SECURITY}
+                element={<div data-testid="webcam-security-route">Webcam Security Route</div>}
+              />
+              <Route
+                path={ROUTES.INVESTIGATE}
+                element={<div data-testid="investigate-route">Investigation Workspace Route</div>}
+              />
             </Routes>
           </MemoryRouter>
         </AuthProvider>
@@ -158,10 +174,14 @@ describe('Dashboard Threat Intelligence card & Live Threat Map preview', () => {
 
     renderDashboard();
 
-    // All 8 existing Active Security Tools + Security Copilot remain intact
+    // All existing + restored Active Security Tools cards & Security Copilot remain intact
     expect(screen.getByText('Incident Command Center')).toBeInTheDocument();
     expect(screen.getByText('CyberRescue Recovery')).toBeInTheDocument();
     expect(screen.getByText('Screenshot Phishing Analyzer')).toBeInTheDocument();
+    expect(screen.getByText('Visual Phishing Detection')).toBeInTheDocument();
+    expect(screen.getByText('Email Forensics Lab')).toBeInTheDocument();
+    expect(screen.getByText('Webcam Security Lab')).toBeInTheDocument();
+    expect(screen.getByText('Investigation Center')).toBeInTheDocument();
     expect(screen.getByText('Phishing Simulator')).toBeInTheDocument();
     expect(screen.getByText('Smart URL Scanner')).toBeInTheDocument();
     expect(screen.getByText('QR Security Scanner')).toBeInTheDocument();
@@ -173,13 +193,30 @@ describe('Dashboard Threat Intelligence card & Live Threat Map preview', () => {
       ROUTES.AI_COPILOT
     );
 
-    // Newly restored Real-Time Threat Intelligence card
-    const threatIntelTitle = screen.getByText('Real-Time Threat Intelligence');
-    expect(threatIntelTitle).toBeInTheDocument();
+    expect(screen.getByText('Real-Time Threat Intelligence')).toBeInTheDocument();
     expect(screen.getByText('MONITOR LIVE CYBER THREATS')).toBeInTheDocument();
 
-    fireEvent.click(threatIntelTitle.closest('button'));
+    // Clicking Email Forensics Lab card navigates accurately
+    fireEvent.click(screen.getByText('Email Forensics Lab').closest('button'));
+    expect(await screen.findByTestId('email-forensics-route')).toBeInTheDocument();
+  });
+
+  it('navigates cleanly from Visual Phishing Detection and Real-Time Threat Intelligence cards', async () => {
+    vi.spyOn(threatIntelService, 'fetchThreatIntelligenceFeed').mockResolvedValue({
+      success: true,
+      data: SAMPLE_THREATS,
+      fetchedAt: '2026-12-18T11:30:00.000Z',
+    });
+    vi.spyOn(geoThreatService, 'enrichThreatsAsync').mockResolvedValue(SAMPLE_THREATS);
+
+    renderDashboard();
+    fireEvent.click(screen.getByText('Visual Phishing Detection').closest('button'));
+    expect(await screen.findByTestId('visual-phishing-route')).toBeInTheDocument();
+
+    const { unmount } = renderDashboard();
+    fireEvent.click(screen.getByText('Real-Time Threat Intelligence').closest('button'));
     expect(await screen.findByTestId('threat-intel-route')).toBeInTheDocument();
+    unmount();
   });
 
   it('renders interactive LIVE GLOBAL THREAT MAP preview, supports marker selection, and navigates to full map', async () => {

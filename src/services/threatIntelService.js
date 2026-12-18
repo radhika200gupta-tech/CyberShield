@@ -533,22 +533,62 @@ export function calculateUniqueIndicators(items) {
  *   error?: string
  * }>}
  */
+async function fetchWithTimeout(url, fetchOptions = {}, externalSignal = null, timeoutMs = 7000) {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...fetchOptions, signal: controller.signal });
+  } catch (err) {
+    if (timedOut && (!externalSignal || !externalSignal.aborted)) {
+      const timeoutError = new Error(`Threat intelligence request timed out after ${Math.round(timeoutMs / 1000)}s.`);
+      timeoutError.name = 'TimeoutError';
+      throw timeoutError;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
 export async function fetchThreatIntelligenceFeed({ 
   byteLimit = 65536, 
   endpoint = '/api/urlhaus-feed',
-  signal 
+  signal,
+  timeoutMs = 7000,
 } = {}) {
   const fetchTimestamp = new Date().toISOString();
   let lastError = null;
 
   // 1. Try primary proxy endpoint
   try {
-    const response = await fetch(endpoint, {
-      headers: {
-        'Range': `bytes=0-${byteLimit}`
+    const response = await fetchWithTimeout(
+      endpoint,
+      {
+        headers: {
+          'Range': `bytes=0-${byteLimit}`
+        }
       },
-      signal
-    });
+      signal,
+      timeoutMs
+    );
 
     if (response.ok || response.status === 206) {
       const contentType = response.headers.get('content-type') || '';
@@ -602,9 +642,12 @@ export async function fetchThreatIntelligenceFeed({
   // 2. Direct client fallback to live public community threat intelligence feed (TweetFeed)
   // This endpoint has native Access-Control-Allow-Origin: * and requires zero API keys.
   try {
-    const fallbackResponse = await fetch(PUBLIC_TWEETFEED_FALLBACK_URL, {
-      signal
-    });
+    const fallbackResponse = await fetchWithTimeout(
+      PUBLIC_TWEETFEED_FALLBACK_URL,
+      {},
+      signal,
+      timeoutMs
+    );
 
     if (fallbackResponse.ok) {
       const csvText = await fallbackResponse.text();

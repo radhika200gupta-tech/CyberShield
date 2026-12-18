@@ -116,6 +116,9 @@ describe('EmailForensicsLab and EmailAccountDiscovery UI', () => {
     await waitFor(() => {
       expect(screen.getByText('Discovered Online Services')).toBeInTheDocument();
     });
+    const servicesGrid = document.querySelector('.email-services-grid');
+    expect(servicesGrid).toBeInTheDocument();
+    expect(servicesGrid.children[0]).toHaveClass('h-full');
     expect(screen.getByRole('button', { name: /Not Checked \(1\)/i })).toBeInTheDocument();
     expect(screen.getByDisplayValue('alice@example.com')).toBeInTheDocument();
 

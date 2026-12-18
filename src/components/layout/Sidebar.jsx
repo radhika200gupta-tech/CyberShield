@@ -10,6 +10,7 @@ import Logo from '../common/Logo';
 import { SIDEBAR_SECTIONS, ROUTES } from '../../constants/routes';
 import { useAuth } from '../../context/AuthContext';
 import { classNames } from '../../utils/formatters';
+import { prefetchRouteChunk } from '../../utils/routePrefetch';
 
 const ICONS = { 
   grid: FiGrid, compass: FiCompass, lifeBuoy: FiLifeBuoy, key: FiKey, link: FiLink, mail: FiMail, search: FiSearch, shield: FiShield, history: FiClock,
@@ -101,6 +102,8 @@ export default function Sidebar({ isOpen, onClose }) {
                       key={link.path}
                       to={link.path}
                       onClick={onClose}
+                      onMouseEnter={() => prefetchRouteChunk(link.path)}
+                      onFocus={() => prefetchRouteChunk(link.path)}
                       title={isCollapsed ? link.label : undefined}
                       className={({ isActive }) =>
                         classNames(
