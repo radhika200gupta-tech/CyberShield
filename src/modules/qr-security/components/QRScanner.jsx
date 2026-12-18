@@ -12,13 +12,22 @@ import { classifyQrContent, QR_TYPES } from '../utils/qrClassifier';
 import { analyzeUrl } from '../utils/urlAnalyzer';
 import { calculateRisk, assessNonUrlContent } from '../utils/riskEngine';
 import { decodeFromImageFile } from '../utils/qrDecoder';
-import { consumeTransferredScreenshot, hasTransferredScreenshot } from '../../../services/imageHandoffService';
+import { consumeTransferredScreenshot } from '../../../services/imageHandoffService';
 import { saveQrScan } from '../../../utils/incidentStorage';
 
 const CAMERA_ERROR_COPY = {
-  'permission-denied': 'Camera access was denied. You can still upload a QR image.',
-  'no-camera': 'No camera was detected. You can still upload a QR image.',
-  unknown: 'The camera could not be started. You can still upload a QR image.',
+  'permission-denied':
+    'Camera permission was denied or blocked. Click the camera/lock icon in your browser address bar to allow camera access, then click Start Camera. You can also upload a QR image below.',
+  'no-camera':
+    'No webcam was detected on this device. Connect a camera or upload a QR image below.',
+  'in-use':
+    'The camera appears to be in use by another app or tab. Close the other app and click Start Camera, or upload a QR image below.',
+  overconstrained:
+    'The camera could not satisfy the requested video configuration. Click Start Camera to retry or upload a QR image below.',
+  unsupported:
+    'Live camera capture is unavailable in this browser or non-HTTPS context. You can still upload a QR image below.',
+  unknown:
+    'The camera could not be started due to a hardware or browser error. Retry or upload a QR image below.',
 };
 
 function formatFileSize(bytes) {
@@ -37,11 +46,10 @@ export default function QRScanner() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const hasInitialHandoff = hasTransferredScreenshot() || !!location.state?.transferredFile;
-
   const [copilotHandoffReceived, setCopilotHandoffReceived] = useState(false);
   const [view, setView] = useState('scanning'); // scanning | analyzing | result | unsupported
-  const [cameraEnabled, setCameraEnabled] = useState(!hasInitialHandoff);
+  // Camera remains inactive until explicit user click on "Start Camera"
+  const [cameraEnabled, setCameraEnabled] = useState(false);
   const [cameraError, setCameraError] = useState(null);
   const [paused, setPaused] = useState(false);
   const [pending, setPending] = useState(null); // raw decoded text awaiting analysis
@@ -198,19 +206,21 @@ export default function QRScanner() {
   }, [unwrapImageFile, updateDecodeState]);
 
   // Detect transferred QR image from Copilot
+  const transferredFileState = location.state?.transferredFile;
+  const fromCopilotState = location.state?.fromCopilot;
   useEffect(() => {
-    const handoffFile = consumeTransferredScreenshot() || location.state?.transferredFile;
+    const handoffFile = consumeTransferredScreenshot() || transferredFileState;
     const unwrapped = unwrapImageFile(handoffFile);
     if (unwrapped) {
       const signature = getFileSignature(unwrapped);
       if (lastProcessedSignatureRef.current !== signature) {
         handleProcessImage(unwrapped, true, false);
       }
-      if (location.state?.transferredFile || location.state?.fromCopilot) {
+      if (transferredFileState || fromCopilotState) {
         navigate(location.pathname, { replace: true, state: {} });
       }
     }
-  }, [location.pathname, navigate, handleProcessImage, unwrapImageFile]);
+  }, [location.pathname, transferredFileState, fromCopilotState, navigate, handleProcessImage, unwrapImageFile]);
 
   const handleClearImage = useCallback(() => {
     if (detectTimeoutRef.current) {
@@ -227,7 +237,7 @@ export default function QRScanner() {
     setPreviewError(false);
     setDecodeState('idle');
     setDecodedText(null);
-    setCameraEnabled(true);
+    setCameraEnabled(false);
     setCameraError(null);
   }, []);
 
@@ -328,7 +338,7 @@ export default function QRScanner() {
       )}
 
       {view === 'scanning' && (
-        <div className="rounded-card border border-border bg-surface p-4 sm:p-6 space-y-4">
+        <div className="rounded-card border border-border/80 bg-surface p-5 sm:p-7 space-y-5">
           
           {/* 1. Transferred / Uploaded Image Viewport */}
           {selectedImageFile ? (
@@ -551,29 +561,34 @@ export default function QRScanner() {
                   }}
                 />
               ) : (
-                <div className="w-full aspect-square sm:aspect-[4/3] rounded-lg bg-bg-elevated flex flex-col items-center justify-center gap-3 px-6 text-center">
+                <div className="w-full aspect-square sm:aspect-[4/3] rounded-lg bg-bg-elevated flex flex-col items-center justify-center gap-3 px-6 text-center" role={cameraError ? 'alert' : undefined}>
                   {cameraError ? (
                     <>
-                      <FiAlertCircle className="text-warning" size={24} />
-                      <p className="text-sm text-text-secondary max-w-xs">{CAMERA_ERROR_COPY[cameraError]}</p>
+                      <FiAlertCircle className="text-warning" size={26} />
+                      <p className="text-sm text-text-secondary max-w-sm leading-relaxed">
+                        {CAMERA_ERROR_COPY[cameraError] || CAMERA_ERROR_COPY.unknown}
+                      </p>
                     </>
                   ) : (
                     <>
-                      <FiCameraOff className="text-text-muted" size={24} />
-                      <p className="text-sm text-text-muted">Camera stopped</p>
+                      <FiCameraOff className="text-text-muted" size={26} />
+                      <p className="text-sm font-medium text-text-secondary">Camera inactive</p>
+                      <p className="text-xs text-text-muted max-w-xs">
+                        Click &quot;Start Camera&quot; to grant permission and begin scanning QR codes, or upload an image below.
+                      </p>
                     </>
                   )}
                 </div>
               )}
 
-              <div className="mt-4 flex items-center justify-between">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-text-muted">
-                  {cameraEnabled ? 'Position QR inside the frame' : 'Camera is off'}
+                  {cameraEnabled ? 'Position QR inside the frame' : 'Camera requires explicit user activation'}
                 </p>
                 <button
                   type="button"
                   onClick={toggleCamera}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-accent transition-colors px-2.5 py-1.5 rounded-md border border-border hover:border-accent/40 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-accent transition-colors px-3 py-1.5 rounded-md border border-border hover:border-accent/40 cursor-pointer"
                 >
                   {cameraEnabled ? <FiCameraOff size={13} /> : <FiCamera size={13} />}
                   {cameraEnabled ? 'Stop Camera' : 'Start Camera'}

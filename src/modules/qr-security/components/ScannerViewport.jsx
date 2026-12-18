@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { Scanner } from '@yudiel/react-qr-scanner';
 import ScannerOverlay from './ScannerOverlay';
 import ScanStatus from './ScanStatus';
+import { classifyQrCameraError } from '../utils/cameraErrors';
 
 /**
  * ScannerViewport
@@ -9,6 +11,37 @@ import ScanStatus from './ScanStatus';
  * Renders the custom CyberShield scan-line overlay and status indicator on top.
  */
 export default function ScannerViewport({ enabled = true, paused = false, onDetect, onError }) {
+  const viewportRef = useRef(null);
+
+  const isMediaSupported =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices) &&
+    typeof navigator.mediaDevices.getUserMedia === 'function';
+
+  useEffect(() => {
+    if (enabled && !isMediaSupported) {
+      onError?.('unsupported');
+    }
+  }, [enabled, isMediaSupported, onError]);
+
+  // Release any leftover tracks attached to the inner video element on disable/unmount
+  useEffect(() => {
+    const containerEl = viewportRef.current;
+    return () => {
+      const videoEl = containerEl?.querySelector?.('video');
+      const stream = videoEl?.srcObject;
+      if (stream && typeof stream.getTracks === 'function') {
+        stream.getTracks().forEach((track) => {
+          if (track && typeof track.stop === 'function') {
+            track.stop();
+          }
+        });
+      }
+      if (videoEl) {
+        videoEl.srcObject = null;
+      }
+    };
+  }, [enabled]);
 
   function handleScan(detectedCodes) {
     if (paused || !enabled) return;
@@ -21,22 +54,15 @@ export default function ScannerViewport({ enabled = true, paused = false, onDete
   }
 
   function handleError(error) {
-    const kind = error?.kind;
-    if (kind === 'permission-denied') {
-      onError?.('permission-denied');
-    } else if (kind === 'no-camera') {
-      onError?.('no-camera');
-    } else {
-      onError?.('unknown');
-    }
+    onError?.(classifyQrCameraError(error));
   }
 
-  if (!enabled) {
+  if (!enabled || !isMediaSupported) {
     return null;
   }
 
   return (
-    <div className="relative w-full aspect-square sm:aspect-[4/3] rounded-lg overflow-hidden bg-bg-elevated">
+    <div ref={viewportRef} className="relative w-full aspect-square sm:aspect-[4/3] rounded-lg overflow-hidden bg-bg-elevated">
       <Scanner
         onScan={handleScan}
         onError={handleError}
@@ -45,8 +71,6 @@ export default function ScannerViewport({ enabled = true, paused = false, onDete
         scanDelay={300}
         constraints={{
           facingMode: 'environment',
-          width: { ideal: 720, max: 1080 },
-          height: { ideal: 720, max: 1080 },
         }}
         components={{ finder: false }}
         styles={{

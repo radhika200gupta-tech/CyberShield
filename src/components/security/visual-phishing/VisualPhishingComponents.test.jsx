@@ -114,5 +114,37 @@ describe('Visual Phishing components', () => {
     fireEvent.load(screen.getByAltText('Screenshot Under Inspection'));
     expect(screen.getByRole('button', { name: '100%' })).toBeInTheDocument();
   });
+
+  it('keeps the uploaded preview image optically stable without blur or layout transitions while analyzing', () => {
+    const { rerender } = render(
+      <ImageInspectionViewer
+        imageUrl="blob:stable-image"
+        matchingWords={[]}
+        showOverlay={true}
+        isAnalyzing={true}
+        ocrProgress="Extracting visible text..."
+      />
+    );
+
+    const img = screen.getByAltText('Screenshot Under Inspection');
+    expect(img).toHaveClass('opacity-100');
+    expect(img).not.toHaveClass('transition-all');
+    expect(img).not.toHaveClass('blur-[1px]');
+    expect(img.parentElement).not.toHaveClass('transition-transform');
+    expect(screen.getByText('Extracting visible text...')).toBeInTheDocument();
+
+    rerender(
+      <ImageInspectionViewer
+        imageUrl="blob:replaced-image"
+        matchingWords={[]}
+        showOverlay={true}
+        isAnalyzing={false}
+      />
+    );
+
+    const updatedImg = screen.getByAltText('Screenshot Under Inspection');
+    expect(updatedImg).toHaveAttribute('src', 'blob:replaced-image');
+    expect(updatedImg).toHaveClass('opacity-100');
+  });
 });
 

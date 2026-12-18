@@ -26,10 +26,12 @@ const KNOWN_BRANDS = [
 /**
  * Analyze parsed email model and generate structured forensic observations
  */
-export function analyzeEmailForensics(parsedEmail) {
+export function analyzeEmailForensics(parsedEmail, options = {}) {
   if (!parsedEmail || !parsedEmail.isValid) {
     return null;
   }
+
+  const { discoveryResult = null } = options || {};
 
   const {
     from,
@@ -42,6 +44,7 @@ export function analyzeEmailForensics(parsedEmail) {
   } = parsedEmail;
 
   const findings = [];
+  const evidenceMatrix = [];
   let threatScore = 0;
 
   // 1. AUTHENTICATION EVIDENCE CHECKS
@@ -49,9 +52,19 @@ export function analyzeEmailForensics(parsedEmail) {
   const dkimStatus = authResults.dkim.status;
   const dmarcStatus = authResults.dmarc.status;
 
-  // SPF Analysis
+  // SPF Analysis (max weight: 18)
   if (spfStatus === 'FAIL') {
-    threatScore += 30;
+    threatScore += 18;
+    evidenceMatrix.push({
+      id: 'matrix-spf',
+      category: 'Authentication',
+      signal: 'SPF Authorization',
+      status: 'Failed',
+      weight: 18,
+      maxWeight: 18,
+      summary: 'Sending IP is not authorized by sender domain SPF policy (spf=fail).',
+      source: 'Header Authentication-Results'
+    });
     findings.push({
       id: 'spf-fail',
       title: 'SPF Authorization Failure',
@@ -62,7 +75,17 @@ export function analyzeEmailForensics(parsedEmail) {
       recommendation: 'Treat this message with extreme caution. Do not trust the visible sender identity.'
     });
   } else if (spfStatus === 'SOFTFAIL') {
-    threatScore += 20;
+    threatScore += 10;
+    evidenceMatrix.push({
+      id: 'matrix-spf',
+      category: 'Authentication',
+      signal: 'SPF Authorization',
+      status: 'Suspicious',
+      weight: 10,
+      maxWeight: 18,
+      summary: 'SPF softfail reported (~all policy mismatch).',
+      source: 'Header Authentication-Results'
+    });
     findings.push({
       id: 'spf-softfail',
       title: 'SPF Softfail Reported',
@@ -72,11 +95,55 @@ export function analyzeEmailForensics(parsedEmail) {
       whyItMatters: 'While some legitimate mailing services configure softfail during transitions, phishers frequently exploit softfail to bypass spam filters.',
       recommendation: 'Verify the sending entity through alternative communication channels.'
     });
+  } else if (spfStatus === 'PASS') {
+    evidenceMatrix.push({
+      id: 'matrix-spf',
+      category: 'Authentication',
+      signal: 'SPF Authorization',
+      status: 'Verified',
+      weight: 0,
+      maxWeight: 18,
+      summary: `Receiving MTA recorded spf=pass${authResults.spf.domain ? ` for @${authResults.spf.domain}` : ''}.`,
+      source: 'Header Authentication-Results'
+    });
+  } else if (spfStatus && spfStatus !== 'NONE') {
+    threatScore += 6;
+    evidenceMatrix.push({
+      id: 'matrix-spf',
+      category: 'Authentication',
+      signal: 'SPF Authorization',
+      status: 'Suspicious',
+      weight: 6,
+      maxWeight: 18,
+      summary: `Non-passing SPF state (${spfStatus.toLowerCase()}).`,
+      source: 'Header Authentication-Results'
+    });
+  } else {
+    evidenceMatrix.push({
+      id: 'matrix-spf',
+      category: 'Authentication',
+      signal: 'SPF Authorization',
+      status: 'Not Available',
+      weight: 0,
+      maxWeight: 18,
+      summary: 'No SPF result was stamped in the provided headers (0 penalty).',
+      source: 'Header Authentication-Results'
+    });
   }
 
-  // DKIM Analysis
+  // DKIM Analysis (max weight: 18)
   if (dkimStatus === 'FAIL') {
-    threatScore += 30;
+    threatScore += 18;
+    evidenceMatrix.push({
+      id: 'matrix-dkim',
+      category: 'Cryptographic Integrity',
+      signal: 'DKIM Signature Verification',
+      status: 'Failed',
+      weight: 18,
+      maxWeight: 18,
+      summary: 'DKIM digital signature verification failed (dkim=fail).',
+      source: 'Header Authentication-Results'
+    });
     findings.push({
       id: 'dkim-fail',
       title: 'DKIM Cryptographic Signature Failure',
@@ -86,11 +153,54 @@ export function analyzeEmailForensics(parsedEmail) {
       whyItMatters: 'DKIM provides cryptographic proof of message integrity. A failing signature indicates either forgery or tampered headers/content.',
       recommendation: 'Reject or quarantine this message. Cryptographic verification could not confirm sender authenticity.'
     });
+  } else if (dkimStatus === 'PASS') {
+    evidenceMatrix.push({
+      id: 'matrix-dkim',
+      category: 'Cryptographic Integrity',
+      signal: 'DKIM Signature Verification',
+      status: 'Verified',
+      weight: 0,
+      maxWeight: 18,
+      summary: `Receiving MTA recorded dkim=pass${authResults.dkim.domain ? ` (@${authResults.dkim.domain})` : ''}.`,
+      source: 'Header Authentication-Results'
+    });
+  } else if (dkimSignatures.length > 0) {
+    evidenceMatrix.push({
+      id: 'matrix-dkim',
+      category: 'Cryptographic Integrity',
+      signal: 'DKIM Signature Verification',
+      status: 'Not Checked',
+      weight: 0,
+      maxWeight: 18,
+      summary: 'DKIM-Signature header is present, but no MTA verification result was provided.',
+      source: 'DKIM-Signature Header'
+    });
+  } else {
+    evidenceMatrix.push({
+      id: 'matrix-dkim',
+      category: 'Cryptographic Integrity',
+      signal: 'DKIM Signature Verification',
+      status: 'Not Available',
+      weight: 0,
+      maxWeight: 18,
+      summary: 'No DKIM result or signature header found in input (0 penalty).',
+      source: 'Header Authentication-Results'
+    });
   }
 
-  // DMARC Analysis
+  // DMARC Analysis (max weight: 22)
   if (dmarcStatus === 'FAIL') {
-    threatScore += 35;
+    threatScore += 22;
+    evidenceMatrix.push({
+      id: 'matrix-dmarc',
+      category: 'Domain Alignment',
+      signal: 'DMARC Policy Evaluation',
+      status: 'Failed',
+      weight: 22,
+      maxWeight: 22,
+      summary: 'DMARC alignment and policy evaluation failed (dmarc=fail).',
+      source: 'Header Authentication-Results'
+    });
     findings.push({
       id: 'dmarc-fail',
       title: 'DMARC Domain Alignment & Policy Failure',
@@ -100,9 +210,46 @@ export function analyzeEmailForensics(parsedEmail) {
       whyItMatters: 'DMARC is the definitive protocol for preventing domain spoofing. When DMARC fails, the sender cannot legitimately claim the visible From domain.',
       recommendation: 'Enforce organization DMARC policy (Quarantine or Reject). Never provide credentials or click links.'
     });
+  } else if (dmarcStatus === 'PASS') {
+    evidenceMatrix.push({
+      id: 'matrix-dmarc',
+      category: 'Domain Alignment',
+      signal: 'DMARC Policy Evaluation',
+      status: 'Verified',
+      weight: 0,
+      maxWeight: 22,
+      summary: `DMARC policy passed${authResults.dmarc.policy ? ` (p=${authResults.dmarc.policy})` : ''}.`,
+      source: 'Header Authentication-Results'
+    });
+  } else if (dmarcStatus && dmarcStatus !== 'NONE') {
+    threatScore += 6;
+    evidenceMatrix.push({
+      id: 'matrix-dmarc',
+      category: 'Domain Alignment',
+      signal: 'DMARC Policy Evaluation',
+      status: 'Suspicious',
+      weight: 6,
+      maxWeight: 22,
+      summary: `DMARC returned non-pass state (${dmarcStatus.toLowerCase()}).`,
+      source: 'Header Authentication-Results'
+    });
+  } else {
+    evidenceMatrix.push({
+      id: 'matrix-dmarc',
+      category: 'Domain Alignment',
+      signal: 'DMARC Policy Evaluation',
+      status: 'Not Available',
+      weight: 0,
+      maxWeight: 22,
+      summary: 'No DMARC evaluation record present in headers (0 penalty).',
+      source: 'Header Authentication-Results'
+    });
   }
 
   // 2. SENDER & DOMAIN INCONSISTENCY CHECKS
+  let alignmentWeight = 0;
+  let alignmentStatus = 'Not Available';
+  let alignmentSummary = 'Reply-To and Return-Path alignment headers were not present.';
 
   // From vs. Reply-To Mismatch
   if (replyTo && from.domain && replyTo.domain) {
@@ -110,7 +257,12 @@ export function analyzeEmailForensics(parsedEmail) {
       const isFreeMailReply = /^(gmail|yahoo|outlook|hotmail|proton|protonmail|icloud|aol)\.com$/i.test(replyTo.domain);
       const isHighSeverity = isFreeMailReply || dmarcStatus === 'FAIL';
       
-      threatScore += isHighSeverity ? 30 : 20;
+      const replyWeight = isHighSeverity ? 16 : 10;
+      threatScore += replyWeight;
+      alignmentWeight += replyWeight;
+      alignmentStatus = isHighSeverity ? 'Failed' : 'Suspicious';
+      alignmentSummary = `Replies divert from @${from.domain} to @${replyTo.domain}.`;
+
       findings.push({
         id: 'reply-to-mismatch',
         title: `Mismatched Reply-To Address (@${replyTo.domain})`,
@@ -120,15 +272,26 @@ export function analyzeEmailForensics(parsedEmail) {
         whyItMatters: 'Attackers frequently spoof legitimate corporate addresses in the "From" line while directing replies to a drop account they control.',
         recommendation: 'Do NOT use the "Reply" button. If responding is necessary, manually verify and type the authentic address.'
       });
+    } else {
+      alignmentStatus = 'Verified';
+      alignmentSummary = `Reply-To domain (@${replyTo.domain}) aligns with From domain.`;
     }
   }
 
   // From vs. Return-Path (Envelope Sender) Mismatch
   if (returnPath && from.domain && returnPath.domain) {
     if (from.domain.toLowerCase() !== returnPath.domain.toLowerCase()) {
-      // Legitimate third party relays like SendGrid / Mailchimp often differ
       const isWellKnownRelay = /(sendgrid|mailchimp|amazonses|zendesk|salesforce|hubspot|constantcontact|cmail|sparkpost)/i.test(returnPath.domain);
-      
+      if (!isWellKnownRelay && alignmentStatus === 'Not Available') {
+        alignmentStatus = 'Suspicious';
+        alignmentWeight += 4;
+        threatScore += 4;
+        alignmentSummary = `Envelope Return-Path (@${returnPath.domain}) differs from From (@${from.domain}).`;
+      } else if (alignmentStatus === 'Not Available') {
+        alignmentStatus = 'Verified';
+        alignmentSummary = `Envelope Return-Path (@${returnPath.domain}) uses a recognized ESP relay.`;
+      }
+
       findings.push({
         id: 'return-path-mismatch',
         title: 'Envelope Sender (Return-Path) Differs from Visible From',
@@ -140,14 +303,39 @@ export function analyzeEmailForensics(parsedEmail) {
           : 'May indicate message relaying through third-party infrastructure. Requires checking SPF alignment.',
         recommendation: 'Check SPF and DKIM pass status to confirm whether this third-party relay is authorized.'
       });
+    } else if (alignmentStatus === 'Not Available') {
+      alignmentStatus = 'Verified';
+      alignmentSummary = `Return-Path domain (@${returnPath.domain}) matches From domain.`;
     }
   }
 
-  // Display Name Brand Impersonation
+  evidenceMatrix.push({
+    id: 'matrix-alignment',
+    category: 'Envelope Alignment',
+    signal: 'Reply-To & Return-Path Consistency',
+    status: alignmentStatus,
+    weight: alignmentWeight,
+    maxWeight: 16,
+    summary: alignmentSummary,
+    source: 'Envelope Headers'
+  });
+
+  // Display Name Brand Impersonation & Free Webmail Pretender (max weight: 20)
+  let brandDetected = false;
+  let brandWeight = 0;
+  let brandStatus = from.domain ? 'Verified' : 'Not Available';
+  let brandSummary = from.domain
+    ? `Sender identity (@${from.domain}) exhibits no display-name brand spoof or corporate webmail impersonation.`
+    : 'Sender From address could not be parsed.';
+
   if (from.name && from.domain) {
     for (const brand of KNOWN_BRANDS) {
       if (brand.match.test(from.name) && !from.domain.endsWith(brand.domain)) {
-        threatScore += 35;
+        brandDetected = true;
+        brandWeight = 20;
+        threatScore += 20;
+        brandStatus = 'Failed';
+        brandSummary = `Display name references "${brand.name}" while sending domain is @${from.domain}.`;
         findings.push({
           id: `brand-spoof-${brand.name.toLowerCase()}`,
           title: `Brand Impersonation in Display Name ("${brand.name}")`,
@@ -166,7 +354,12 @@ export function analyzeEmailForensics(parsedEmail) {
   if (from.domain && /^(gmail|yahoo|outlook|hotmail|aol)\.com$/i.test(from.domain)) {
     const corporateKeywords = /(support|security|billing|admin|it-dept|verification|helpdesk|payroll|executive|ceo|director)/i;
     if (corporateKeywords.test(from.name) || corporateKeywords.test(from.address)) {
-      threatScore += 25;
+      threatScore += 12;
+      if (!brandDetected) {
+        brandWeight = 12;
+        brandStatus = 'Suspicious';
+        brandSummary = `Administrative/security sender claims originating from public webmail (@${from.domain}).`;
+      }
       findings.push({
         id: 'free-webmail-corporate',
         title: 'Corporate Security Title on Free Webmail Domain',
@@ -179,8 +372,29 @@ export function analyzeEmailForensics(parsedEmail) {
     }
   }
 
+  evidenceMatrix.push({
+    id: 'matrix-identity',
+    category: 'Identity & Content',
+    signal: 'Sender Brand & Domain Trust',
+    status: brandStatus,
+    weight: brandWeight,
+    maxWeight: 20,
+    summary: brandSummary,
+    source: 'From Display Name & Domain'
+  });
+
   // 3. ROUTING & RELAY ANOMALIES
   if (receivedHops.length === 0) {
+    evidenceMatrix.push({
+      id: 'matrix-routing',
+      category: 'Transit Custody',
+      signal: 'MTA Relay Trace',
+      status: 'Not Available',
+      weight: 0,
+      maxWeight: 0,
+      summary: 'No Received headers were supplied (0 penalty).',
+      source: 'Received Headers'
+    });
     findings.push({
       id: 'no-received-headers',
       title: 'No Received Headers Present',
@@ -191,11 +405,19 @@ export function analyzeEmailForensics(parsedEmail) {
       recommendation: 'Paste full raw headers including all "Received:" lines for complete hop-by-hop route analysis.'
     });
   } else {
-    // Check for origin hop anomalies
+    evidenceMatrix.push({
+      id: 'matrix-routing',
+      category: 'Transit Custody',
+      signal: 'MTA Relay Trace',
+      status: 'Verified',
+      weight: 0,
+      maxWeight: 0,
+      summary: `${receivedHops.length} mail transfer hop${receivedHops.length === 1 ? '' : 's'} reconstructed.`,
+      source: 'Received Headers'
+    });
     const originHop = receivedHops[0];
     if (originHop && originHop.ips && originHop.ips.length > 0) {
       const originIp = originHop.ips[0];
-      // Check private vs public IP
       const isPrivate = /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.)/.test(originIp);
       if (!isPrivate) {
         findings.push({
@@ -211,11 +433,24 @@ export function analyzeEmailForensics(parsedEmail) {
     }
   }
 
-  // 4. EXTRACTED URL ANOMALIES
+  // 4. EXTRACTED URL ANOMALIES (max weight: 12)
   const suspiciousUrls = extractedUrls.filter(u => u.isIpAddress || u.isHttpOnly);
   if (suspiciousUrls.length > 0) {
     const hasIpUrl = suspiciousUrls.some(u => u.isIpAddress);
-    threatScore += hasIpUrl ? 20 : 10;
+    const urlWeight = hasIpUrl ? 12 : 6;
+    threatScore += urlWeight;
+    evidenceMatrix.push({
+      id: 'matrix-urls',
+      category: 'Link Hygiene',
+      signal: 'Extracted Hyperlinks',
+      status: hasIpUrl ? 'Failed' : 'Suspicious',
+      weight: urlWeight,
+      maxWeight: 12,
+      summary: hasIpUrl
+        ? `Raw IP hyperlink detected (${suspiciousUrls.length} flagged).`
+        : `Unencrypted HTTP link found (${suspiciousUrls.length} flagged).`,
+      source: 'Header / Body URL Parser'
+    });
     
     findings.push({
       id: 'suspicious-urls',
@@ -228,12 +463,80 @@ export function analyzeEmailForensics(parsedEmail) {
       whyItMatters: 'Legitimate institutions almost never distribute direct numeric IP links. This is a common evasion technique to bypass domain reputation blocklists.',
       recommendation: 'Do NOT click these links. Analyze suspicious URLs in CyberShield\'s Smart URL Scanner.'
     });
+  } else if (extractedUrls.length > 0) {
+    evidenceMatrix.push({
+      id: 'matrix-urls',
+      category: 'Link Hygiene',
+      signal: 'Extracted Hyperlinks',
+      status: 'Verified',
+      weight: 0,
+      maxWeight: 12,
+      summary: `${extractedUrls.length} extracted URL${extractedUrls.length === 1 ? '' : 's'} use domain hosts over HTTPS.`,
+      source: 'Header / Body URL Parser'
+    });
+  } else {
+    evidenceMatrix.push({
+      id: 'matrix-urls',
+      category: 'Link Hygiene',
+      signal: 'Extracted Hyperlinks',
+      status: 'Not Available',
+      weight: 0,
+      maxWeight: 12,
+      summary: 'No embedded URLs extracted from supplied header lines.',
+      source: 'Header / Body URL Parser'
+    });
   }
 
-  // Multi-Signal Escalation (Convergence Bonus)
+  // 5. SENDER DISCOVERY ENRICHMENT (Optional Stage 3 OSINT Check, max weight: 12)
+  if (discoveryResult) {
+    const isDisposable = Boolean(discoveryResult.domainInfo?.isDisposable);
+    const isExposed = discoveryResult.exposure?.status === 'EXPOSED';
+    const confirmedProfiles = discoveryResult.counts?.confirmed || 0;
+    let osintWeight = 0;
+    let osintStatus = 'Verified';
+    let osintSummary = confirmedProfiles > 0
+      ? `Sender discovery observed ${confirmedProfiles} public registry match(es) on @${discoveryResult.domainInfo?.domain || from.domain || 'domain'}.`
+      : `Sender discovery completed for ${discoveryResult.email || from.address || 'sender'} with no disposable-domain risk.`;
+
+    if (isDisposable) {
+      osintWeight = 12;
+      osintStatus = 'Failed';
+      osintSummary = `Sender domain (@${discoveryResult.domainInfo?.domain}) matches a known disposable email provider.`;
+      threatScore += 12;
+    } else if (isExposed) {
+      osintWeight = 4;
+      osintStatus = 'Suspicious';
+      osintSummary = 'Sender address appeared in queried public exposure records; confirm legitimate sender identity.';
+      threatScore += 4;
+    }
+
+    evidenceMatrix.push({
+      id: 'matrix-sender-osint',
+      category: 'Sender Reputation',
+      signal: 'Sender Discovery Enrichment',
+      status: osintStatus,
+      weight: osintWeight,
+      maxWeight: 12,
+      summary: osintSummary,
+      source: 'Investigate Sender OSINT'
+    });
+  } else {
+    evidenceMatrix.push({
+      id: 'matrix-sender-osint',
+      category: 'Sender Reputation',
+      signal: 'Sender Discovery Enrichment',
+      status: 'Not Checked',
+      weight: 0,
+      maxWeight: 12,
+      summary: 'Run "Investigate Sender" in Stage 3 to enrich with public Gravatar, OpenPGP, GitHub, and domain intelligence.',
+      source: 'Investigate Sender OSINT'
+    });
+  }
+
+  // Multi-Signal Escalation (Convergence Bonus when multiple independent high findings fire)
   const highFindingsCount = findings.filter(f => f.severity === 'High').length;
-  if (highFindingsCount >= 2) {
-    threatScore += 10;
+  if (highFindingsCount >= 3) {
+    threatScore += 6;
   }
 
   // Determine whether sufficient evidence exists to compute an objective forensic score
@@ -253,7 +556,7 @@ export function analyzeEmailForensics(parsedEmail) {
   const finalScore = scoreAvailable ? Math.min(100, Math.max(0, threatScore)) : null;
 
   const scoreReason = scoreAvailable
-    ? 'Heuristic Threat & Inconsistency Score based on observed cryptographic authentication (SPF/DKIM/DMARC), envelope alignment, and routing hops. (Not a definitive probability that the message is malicious).'
+    ? 'Calibrated Weighted Heuristic Score across SPF, DKIM, DMARC, envelope alignment, sender trust, embedded links, and optional OSINT enrichment. Missing fields contribute 0. Not a definitive probability of malice.'
     : 'Score unavailable: Insufficient header evidence. The supplied input lacks sender envelope metadata, authentication results (SPF/DKIM/DMARC), or MTA routing hops required to compute a reliable score.';
 
   // Determine Overall Risk Classification based on available evidence and findings
@@ -278,10 +581,10 @@ export function analyzeEmailForensics(parsedEmail) {
       f.id === 'brand-spoof-paypal' || 
       f.id === 'brand-spoof-microsoft'
     );
-    const isHighThreatScore = finalScore !== null && finalScore >= 60;
+    const isHighThreatScore = finalScore !== null && finalScore >= 55;
 
     // Check for medium/elevated risk indicators
-    const isMediumThreatScore = finalScore !== null && finalScore >= 25;
+    const isMediumThreatScore = finalScore !== null && finalScore >= 20;
     const hasMediumFindings = findings.some(f => f.severity === 'Medium');
 
     if (hasCriticalFailure || isHighThreatScore) {
@@ -377,6 +680,7 @@ export function analyzeEmailForensics(parsedEmail) {
     scoreReason,
     risk: riskVerdict,
     riskVerdict,
+    evidenceMatrix,
     findings,
     recommendations,
     authentication: {

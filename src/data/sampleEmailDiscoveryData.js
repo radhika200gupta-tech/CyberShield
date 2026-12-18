@@ -45,7 +45,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Public avatar image and profile record verified for hash 4f8a...9c2e',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://gravatar.com',
+        profileUrl: 'https://en.gravatar.com/site/check/sarah.engineer%40cloudforge.io',
+        actionLabel: 'Inspect on Gravatar',
         avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
         explanation: 'Gravatar enables universal avatars by computing an MD5 hash of user emails. An HTTP 200 avatar response confirms an active account registered under this exact address.',
         limitations: 'Confirming a Gravatar avatar confirms registration, but profile metadata (name, bio) may be user-configured or pseudonymous.'
@@ -70,7 +71,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Public GitHub profile @sarah-engineer found matching email in public metadata',
         timestamp: 'Historical Commit',
-        profileUrl: 'https://github.com',
+        profileUrl: 'https://github.com/search?q=sarah.engineer%40cloudforge.io&type=users',
+        actionLabel: 'Search GitHub',
         avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
         explanation: 'Git commits frequently record public committer email addresses in metadata. Found in public repository commit logs.',
         limitations: 'Git committer emails can be configured arbitrarily in local .gitconfig without authentication. Possible match only; does not prove a registered GitHub user account.'
@@ -83,7 +85,10 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Canonical enterprise syntax on custom domain cloudforge.io (Google Workspace MX)',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://whois.domaintools.com/cloudforge.io',
+        profileUrl: 'https://lookup.icann.org/en/lookup?q=cloudforge.io',
+        fallbackUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3acloudforge.io',
+        actionLabel: 'ICANN WHOIS Lookup',
+        fallbackLabel: 'MXToolbox',
         explanation: 'Standard corporate email formatting without subaddressing tags. Domain federates to Google enterprise cloud.',
         limitations: 'Valid domain MX confirms organizational email infrastructure, but does not guarantee the specific user mailbox exists.'
       },
@@ -95,7 +100,10 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Domain cloudforge.io DNS MX records delegate mail processing to Google Workspace',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://workspace.google.com',
+        profileUrl: 'https://toolbox.googleapps.com/apps/dig/#MX/cloudforge.io',
+        fallbackUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3acloudforge.io',
+        actionLabel: 'Inspect MX in Dig',
+        fallbackLabel: 'MXToolbox',
         explanation: 'Domain MX evaluation confirms active organization tenant configuration on Google cloud infrastructure.',
         limitations: 'Proves the organization domain uses Google Workspace, but individual mailbox status is not publicly queryable without admin directory API tokens.'
       },
@@ -107,7 +115,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No Microsoft tenant or Azure AD federation records associated with cloudforge.io',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://www.microsoft.com/microsoft-365',
+        profileUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3acloudforge.io',
+        actionLabel: 'Inspect MX / SPF',
         explanation: 'Domain lookup reveals no active Microsoft 365 tenant or federated namespace authority.',
         limitations: 'Confirms domain is not an M365 tenant. Individual personal Microsoft accounts created with this address could theoretically exist in consumer space.'
       },
@@ -118,8 +127,11 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'UNAVAILABLE',
         sourceType: 'unavailable',
         evidence: 'Direct enumeration restricted by platform rate limits & privacy controls',
-        timestamp: 'Restricted',
-        profileUrl: 'https://www.linkedin.com',
+        timestamp: 'Manual Verification Required',
+        profileUrl: null,
+        manualSearchUrl: 'https://duckduckgo.com/?q=%22sarah.engineer%40cloudforge.io%22%20site%3Alinkedin.com',
+        actionLabel: 'Manual Web Search',
+        requiresManualVerification: true,
         explanation: 'LinkedIn restricts unauthenticated account existence queries behind security barriers and anti-scraping controls.',
         limitations: 'CyberShield adheres to ethical guidelines and does not bypass platform authentication barriers or engage in credential testing.'
       },
@@ -130,8 +142,10 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'UNAVAILABLE',
         sourceType: 'unavailable',
         evidence: 'Direct enumeration restricted by platform authentication defense',
-        timestamp: 'Restricted',
-        profileUrl: 'https://www.spotify.com',
+        timestamp: 'Unavailable',
+        profileUrl: null,
+        manualSearchUrl: null,
+        requiresManualVerification: true,
         explanation: 'Commercial streaming services enforce rate-limiting and CAPTCHA defenses to prevent enumeration attacks.',
         limitations: 'Account status cannot be reliably determined via passive OSINT without active authentication interaction.'
       }
@@ -145,7 +159,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         verified: true,
         type: 'Public Avatar & Profile',
         details: 'Registered Gravatar profile linked to WordPress.com ecosystem.',
-        url: 'https://gravatar.com'
+        url: 'https://en.gravatar.com/site/check/sarah.engineer%40cloudforge.io'
       },
       {
         source: 'OpenPGP Key Directory',
@@ -155,7 +169,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         verified: true,
         type: 'Public Cryptographic Key',
         details: 'Email ownership verified via cryptographic challenge by keys.openpgp.org.',
-        url: 'https://keys.openpgp.org'
+        url: 'https://keys.openpgp.org/search?q=sarah.engineer%40cloudforge.io'
       },
       {
         source: 'GitHub Developer Platform',
@@ -164,7 +178,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         verified: false,
         type: 'Developer Profile Reference',
         details: 'Public committer record matching sarah.engineer@cloudforge.io.',
-        url: 'https://github.com'
+        url: 'https://github.com/search?q=sarah.engineer%40cloudforge.io&type=users'
       }
     ],
     exposure: {
@@ -221,7 +235,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Domain cybercorp-global.com verified as active Microsoft 365 Exchange Online tenant',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://www.microsoft.com/microsoft-365',
+        profileUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3acybercorp-global.com',
+        actionLabel: 'Inspect MX / SPF',
         explanation: 'Domain MX and SPF records confirm legitimate enterprise Microsoft 365 deployment.',
         limitations: 'Proves domain tenant configuration. Individual mailbox existence within the tenant requires internal corporate directory access.'
       },
@@ -233,7 +248,10 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'High-reputation corporate domain; Microsoft Exchange Online MX routing',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://whois.domaintools.com/cybercorp-global.com',
+        profileUrl: 'https://lookup.icann.org/en/lookup?q=cybercorp-global.com',
+        fallbackUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3acybercorp-global.com',
+        actionLabel: 'ICANN WHOIS Lookup',
+        fallbackLabel: 'MXToolbox',
         explanation: 'Executive role mailbox on custom enterprise domain with strict SPF/DKIM policies.',
         limitations: 'Enterprise access controls prevent external unauthenticated verification of internal aliases.'
       },
@@ -245,7 +263,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No Gravatar avatar registered for computed email hash',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://gravatar.com',
+        profileUrl: 'https://en.gravatar.com/site/check/cfo%40cybercorp-global.com',
+        actionLabel: 'Check on Gravatar',
         explanation: 'No public Gravatar profile exists. Common for corporate personnel who do not participate in blogging or open CMS platforms.',
         limitations: 'Absence of Gravatar does not imply the email is invalid; it simply indicates no registration with Automattic services.'
       },
@@ -269,7 +288,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No public commits or repositories associated with this corporate address',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://github.com',
+        profileUrl: 'https://github.com/search?q=cfo%40cybercorp-global.com&type=users',
+        actionLabel: 'Search GitHub',
         explanation: 'Expected for financial and executive roles without software engineering activities.',
         limitations: 'User may have a personal GitHub account registered under a private personal address.'
       },
@@ -280,8 +300,11 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'UNAVAILABLE',
         sourceType: 'unavailable',
         evidence: 'Direct enumeration restricted by platform rate limits & privacy controls',
-        timestamp: 'Restricted',
-        profileUrl: 'https://www.linkedin.com',
+        timestamp: 'Manual Verification Required',
+        profileUrl: null,
+        manualSearchUrl: 'https://duckduckgo.com/?q=%22cfo%40cybercorp-global.com%22%20site%3Alinkedin.com',
+        actionLabel: 'Manual Web Search',
+        requiresManualVerification: true,
         explanation: 'Public email enumeration is strictly blocked by LinkedIn security architecture.',
         limitations: 'Direct confirmation requires authenticated platform search or email invitation.'
       }
@@ -339,7 +362,10 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Domain mailinator.com matches known temporary burner email blocklist',
         timestamp: 'Local Analysis',
-        profileUrl: 'https://whois.domaintools.com/mailinator.com',
+        profileUrl: 'https://lookup.icann.org/en/lookup?q=mailinator.com',
+        fallbackUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3amailinator.com',
+        actionLabel: 'ICANN WHOIS Lookup',
+        fallbackLabel: 'MXToolbox',
         explanation: 'Disposable burner service detected. Messages sent to this domain are publicly accessible without authentication.',
         limitations: 'High risk indicator in threat telemetry. Often used for spam evasion and malicious testing.'
       },
@@ -351,7 +377,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No Gravatar profile associated with this burner address',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://gravatar.com',
+        profileUrl: 'https://en.gravatar.com/site/check/anon89410%40mailinator.com',
+        actionLabel: 'Check on Gravatar',
         explanation: 'Disposable emails are rarely registered with long-term identity services.',
         limitations: 'None.'
       },
@@ -375,7 +402,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No public GitHub activity',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://github.com',
+        profileUrl: 'https://github.com/search?q=anon89410%40mailinator.com&type=users',
+        actionLabel: 'Search GitHub',
         explanation: 'GitHub restricts registration from known disposable mail domains.',
         limitations: 'None.'
       },
@@ -387,7 +415,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Domain is a known throwaway inbox provider, not a Google tenant',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://workspace.google.com',
+        profileUrl: 'https://toolbox.googleapps.com/apps/dig/#MX/mailinator.com',
+        actionLabel: 'Inspect MX in Dig',
         explanation: 'Mailinator is a free, public, unauthenticated inbox pool.',
         limitations: 'None.'
       }
@@ -438,7 +467,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Valid format within @gmail.com namespace; routed to Google consumer MX',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://workspace.google.com',
+        profileUrl: 'https://toolbox.googleapps.com/apps/dig/#MX/gmail.com',
+        actionLabel: 'Inspect MX in Dig',
         explanation: 'Standard Gmail address syntax. Google does not publish an unauthenticated directory of individual consumer inboxes.',
         limitations: 'Namespace validity does not confirm whether this specific username is active, deleted, or reserved.'
       },
@@ -450,7 +480,10 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Standard consumer Gmail address; no subaddressing tag attached',
         timestamp: 'Local Analysis',
-        profileUrl: 'https://whois.domaintools.com/gmail.com',
+        profileUrl: 'https://lookup.icann.org/en/lookup?q=gmail.com',
+        fallbackUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3agmail.com',
+        actionLabel: 'ICANN WHOIS Lookup',
+        fallbackLabel: 'MXToolbox',
         explanation: 'Valid RFC 5322 syntax. Routes to Google consumer mail processing cluster.',
         limitations: 'Direct delivery depends on recipient mailbox quotas and spam filtering.'
       },
@@ -462,7 +495,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No Gravatar avatar registered for computed email hash',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://gravatar.com',
+        profileUrl: 'https://en.gravatar.com/site/check/alex.morgan92%40gmail.com',
+        actionLabel: 'Check on Gravatar',
         explanation: 'User has not created a Gravatar profile or associated an avatar with this address.',
         limitations: 'Many regular Gmail users do not utilize Gravatar.'
       },
@@ -486,7 +520,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No public GitHub commit records found for this address',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://github.com',
+        profileUrl: 'https://github.com/search?q=alex.morgan92%40gmail.com&type=users',
+        actionLabel: 'Search GitHub',
         explanation: 'No open-source contributions detected under this email.',
         limitations: 'User may not be a developer or may use a GitHub no-reply private email.'
       },
@@ -497,8 +532,11 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         status: 'UNAVAILABLE',
         sourceType: 'unavailable',
         evidence: 'Direct enumeration restricted by platform rate limits & privacy controls',
-        timestamp: 'Restricted',
-        profileUrl: 'https://www.linkedin.com',
+        timestamp: 'Manual Verification Required',
+        profileUrl: null,
+        manualSearchUrl: 'https://duckduckgo.com/?q=%22alex.morgan92%40gmail.com%22%20site%3Alinkedin.com',
+        actionLabel: 'Manual Web Search',
+        requiresManualVerification: true,
         explanation: 'Direct enumeration is blocked by LinkedIn.',
         limitations: 'Privacy protections prevent unauthenticated discovery.'
       }
@@ -549,7 +587,10 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Subaddressing detected: tag "+security", base mailbox "alex.morgan92@gmail.com"',
         timestamp: 'Local Analysis',
-        profileUrl: 'https://whois.domaintools.com/gmail.com',
+        profileUrl: 'https://lookup.icann.org/en/lookup?q=gmail.com',
+        fallbackUrl: 'https://mxtoolbox.com/SuperTool.aspx?action=mx%3agmail.com',
+        actionLabel: 'ICANN WHOIS Lookup',
+        fallbackLabel: 'MXToolbox',
         explanation: 'Uses RFC 5233 subaddressing (+security). Mail delivers directly to the root inbox alex.morgan92@gmail.com.',
         limitations: 'Breach databases and services may index either the full tagged string or normalize it to the base address.'
       },
@@ -561,7 +602,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'Root mailbox alex.morgan92 in @gmail.com namespace; routed to Google consumer MX',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://workspace.google.com',
+        profileUrl: 'https://toolbox.googleapps.com/apps/dig/#MX/gmail.com',
+        actionLabel: 'Inspect MX in Dig',
         explanation: 'Google natively supports plus-addressing for Gmail consumer accounts.',
         limitations: 'Does not indicate if the recipient has configured specific inbox filter rules for +security.'
       },
@@ -573,7 +615,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'MD5 hash of tagged string does not match any registered avatar',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://gravatar.com',
+        profileUrl: 'https://en.gravatar.com/site/check/alex.morgan92%2Bsecurity%40gmail.com',
+        actionLabel: 'Check on Gravatar',
         explanation: 'Gravatar hashes the full input string. Subaddressed aliases rarely have direct Gravatar mappings.',
         limitations: 'Investigator should check the base address alex.morgan92@gmail.com separately.'
       },
@@ -585,7 +628,7 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No public keys matching tagged alias on keys.openpgp.org',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://keys.openpgp.org',
+        profileUrl: 'https://keys.openpgp.org/search?q=alex.morgan92%2Bsecurity%40gmail.com',
         explanation: 'PGP keys are typically published for the canonical root email rather than disposable aliases.',
         limitations: 'None.'
       },
@@ -597,7 +640,8 @@ export const SAMPLE_DISCOVERY_SCENARIOS = [
         sourceType: 'demo',
         evidence: 'No public GitHub profiles match tagged alias',
         timestamp: 'Demo Scenario',
-        profileUrl: 'https://github.com',
+        profileUrl: 'https://github.com/search?q=alex.morgan92%2Bsecurity%40gmail.com&type=users',
+        actionLabel: 'Search GitHub',
         explanation: 'Developers generally configure their canonical primary address or a private noreply email.',
         limitations: 'None.'
       }

@@ -33,7 +33,7 @@ export default function DashboardLayout({ children }) {
           sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
         />
-        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full min-w-0 mx-auto box-border focus:outline-none">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full min-w-0 mx-auto box-border focus:outline-none">
           <RouteErrorBoundary resetKey={location.pathname}>
             <Suspense
               fallback={

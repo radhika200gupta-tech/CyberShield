@@ -194,7 +194,7 @@ export default function VisualPhishingLab() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto w-full min-w-0 pb-12 animate-fade-in text-text-primary">
+    <div className="space-y-7 max-w-7xl mx-auto w-full min-w-0 pb-14 animate-fade-in text-text-primary">
       
       {/* Hidden file input for Replace screenshot action */}
       <input

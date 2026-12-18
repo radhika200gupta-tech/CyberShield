@@ -156,12 +156,42 @@ export function analyzeEmailDomain(domain) {
 }
 
 /**
+ * Build URL-encoded public investigation links and fallbacks for a target sender
+ */
+export function buildSenderLookupLinks(email = '', domain = '') {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanDomain = String(domain || (cleanEmail.includes('@') ? cleanEmail.split('@')[1] : '')).trim().toLowerCase();
+  const encodedEmail = encodeURIComponent(cleanEmail);
+  const encodedDomain = encodeURIComponent(cleanDomain);
+  const emailHash = cleanEmail ? md5(cleanEmail) : '';
+
+  return {
+    gravatarProfile: emailHash ? `https://gravatar.com/${emailHash}` : null,
+    gravatarVerify: cleanEmail ? `https://en.gravatar.com/site/check/${encodedEmail}` : null,
+    openpgpSearch: cleanEmail ? `https://keys.openpgp.org/search?q=${encodedEmail}` : null,
+    githubUserSearch: cleanEmail ? `https://github.com/search?q=${encodedEmail}&type=users` : null,
+    whoisIcann: cleanDomain ? `https://lookup.icann.org/en/lookup?q=${encodedDomain}` : null,
+    mxToolbox: cleanDomain ? `https://mxtoolbox.com/SuperTool.aspx?action=mx%3a${encodedDomain}` : null,
+    googleDigMx: cleanDomain ? `https://toolbox.googleapps.com/apps/dig/#MX/${encodedDomain}` : null,
+    googleDigTxt: cleanDomain ? `https://toolbox.googleapps.com/apps/dig/#TXT/${encodedDomain}` : null,
+    linkedinManualSearch: cleanEmail
+      ? `https://duckduckgo.com/?q=${encodeURIComponent(`"${cleanEmail}" site:linkedin.com`)}`
+      : null,
+    webMentionSearch: cleanEmail
+      ? `https://duckduckgo.com/?q=${encodeURIComponent(`"${cleanEmail}"`)}`
+      : null,
+  };
+}
+
+/**
  * Perform a live check for a Gravatar public avatar
  * Loads the avatar image with d=404 client-side
  */
 export async function checkGravatarAvatar(email) {
-  const emailHash = md5(email.trim().toLowerCase());
+  const cleanEmail = email.trim().toLowerCase();
+  const emailHash = md5(cleanEmail);
   const avatarUrl = `https://www.gravatar.com/avatar/${emailHash}?d=404&s=120`;
+  const links = buildSenderLookupLinks(cleanEmail);
 
   return new Promise((resolve) => {
     if (typeof Image === 'undefined') {
@@ -169,6 +199,7 @@ export async function checkGravatarAvatar(email) {
         status: 'UNKNOWN',
         evidence: 'Image element constructor not available in non-browser environment',
         hash: emailHash,
+        profileUrl: links.gravatarVerify,
         sourceType: 'unavailable'
       });
       return;
@@ -180,6 +211,7 @@ export async function checkGravatarAvatar(email) {
         status: 'UNKNOWN',
         evidence: 'Gravatar avatar check timed out or network blocked request',
         hash: emailHash,
+        profileUrl: links.gravatarVerify,
         sourceType: 'live_api'
       });
     }, 3500);
@@ -192,7 +224,8 @@ export async function checkGravatarAvatar(email) {
         evidence: 'Public avatar confirmed on Gravatar hash registry (HTTP 200 image loaded)',
         avatarUrl,
         hash: emailHash,
-        profileUrl: `https://gravatar.com/${emailHash}`,
+        profileUrl: links.gravatarProfile,
+        fallbackUrl: links.gravatarVerify,
         sourceType: 'live_api'
       });
     };
@@ -203,7 +236,7 @@ export async function checkGravatarAvatar(email) {
         status: 'NO_MATCH',
         evidence: 'No public avatar registered on Gravatar for this email hash (HTTP 404 response)',
         hash: emailHash,
-        profileUrl: 'https://gravatar.com',
+        profileUrl: links.gravatarVerify,
         sourceType: 'live_api'
       });
     };
@@ -365,7 +398,7 @@ export async function checkGitHubPublicProfile(email, options = {}) {
       return {
         status: 'UNKNOWN',
         evidence: `GitHub API returned HTTP status ${response.status}`,
-        profileUrl: 'https://github.com',
+        profileUrl: searchUrl,
         sourceType: 'live_api',
         explanation: 'GitHub public user search was unable to return definitive results.',
         limitations: 'Platform API status check inconclusive.'
@@ -378,7 +411,7 @@ export async function checkGitHubPublicProfile(email, options = {}) {
     return {
       status: 'UNAVAILABLE',
       evidence: 'GitHub search API query could not be completed from browser session',
-      profileUrl: 'https://github.com',
+      profileUrl: searchUrl,
       sourceType: 'unavailable',
       explanation: 'Browser network policy or connection timeout prevented live GitHub search.',
       limitations: 'Client-side connectivity limitation.'
@@ -504,6 +537,8 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     limitations: githubResult.limitations
   });
 
+  const senderLinks = buildSenderLookupLinks(email, domain);
+
   // Service 4: Email Syntax & Domain Federation (BehindTheEmail Intelligence)
   services.push({
     id: 'email-structure',
@@ -514,7 +549,10 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       ? `Subaddressed alias detected: tag "+${emailIntelligence.subaddressTag}", base mailbox "${emailIntelligence.baseEmail}"`
       : `RFC 5322 compliant syntax on domain "${domain}" (${domainInfo.providerName})`,
     timestamp: 'Local Analysis',
-    profileUrl: `https://whois.domaintools.com/${domain}`,
+    profileUrl: senderLinks.whoisIcann,
+    fallbackUrl: senderLinks.mxToolbox,
+    actionLabel: 'ICANN WHOIS Lookup',
+    fallbackLabel: 'MXToolbox',
     sourceType: 'local_analysis',
     explanation: emailIntelligence.hasSubaddress
       ? `Uses RFC 5233 subaddressing (+${emailIntelligence.subaddressTag}). Emails route to ${emailIntelligence.baseEmail}.`
@@ -531,7 +569,10 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       status: 'POSSIBLE_MATCH',
       evidence: `Domain "${domain}" matches known Google consumer mail domain list (heuristic only; no live DNS/MX query performed)`,
       timestamp: 'Domain Heuristic',
-      profileUrl: 'https://workspace.google.com',
+      profileUrl: senderLinks.googleDigMx,
+      fallbackUrl: senderLinks.mxToolbox,
+      actionLabel: 'Inspect MX in Dig',
+      fallbackLabel: 'MXToolbox',
       sourceType: 'local_analysis',
       explanation: 'Domain matches Google consumer mail routing heuristics locally. No live DNS MX or mailbox check was executed.',
       limitations: 'Google does not expose an unauthenticated API to confirm whether an individual consumer or workspace mailbox exists or is active.'
@@ -544,7 +585,10 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       status: 'UNKNOWN',
       evidence: `Domain "${domain}" is not on the local Google consumer domain list; live MX lookup requires a DNS resolver`,
       timestamp: 'Not Checked',
-      profileUrl: 'https://workspace.google.com',
+      profileUrl: senderLinks.googleDigMx,
+      fallbackUrl: senderLinks.mxToolbox,
+      actionLabel: 'Inspect MX in Dig',
+      fallbackLabel: 'MXToolbox',
       sourceType: 'local_analysis',
       explanation: 'Custom and enterprise domains can host mail on Google Workspace without matching consumer domain names. DNS MX routing was not queried in-browser.',
       limitations: 'Browser-side lookup cannot query DNS MX records directly; this status is inconclusive rather than negative.'
@@ -560,7 +604,10 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       status: 'POSSIBLE_MATCH',
       evidence: `Domain "${domain}" matches known Microsoft consumer mail domain list (heuristic only; no live DNS/MX or tenant query performed)`,
       timestamp: 'Domain Heuristic',
-      profileUrl: 'https://www.microsoft.com/microsoft-365',
+      profileUrl: senderLinks.mxToolbox,
+      fallbackUrl: senderLinks.googleDigTxt,
+      actionLabel: 'Inspect MX / SPF',
+      fallbackLabel: 'TXT Lookup',
       sourceType: 'local_analysis',
       explanation: 'Domain matches Microsoft consumer mail heuristics locally (Outlook/Hotmail/Live/MSN). This does not verify an enterprise Microsoft 365 tenant or active mailbox.',
       limitations: 'Proves consumer domain match only. Individual mailbox status and enterprise tenant federation require authenticated DNS/directory queries.'
@@ -573,7 +620,10 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       status: 'UNKNOWN',
       evidence: `Domain "${domain}" is not on the local Microsoft consumer domain list; Microsoft 365 tenant/MX routing was not queried`,
       timestamp: 'Not Checked',
-      profileUrl: 'https://www.microsoft.com/microsoft-365',
+      profileUrl: senderLinks.mxToolbox,
+      fallbackUrl: senderLinks.googleDigTxt,
+      actionLabel: 'Inspect MX / SPF',
+      fallbackLabel: 'TXT Lookup',
       sourceType: 'local_analysis',
       explanation: 'Custom domains may still use Microsoft 365 / Exchange Online. Because browser-side checks do not run DNS MX queries, tenant status is inconclusive.',
       limitations: 'A custom domain or personal consumer Microsoft account cannot be ruled out without live DNS or authenticated directory lookup.'
@@ -587,8 +637,11 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     category: 'Professional Networks',
     status: 'UNAVAILABLE',
     evidence: 'Direct enumeration restricted by platform rate limits & anti-scraping controls',
-    timestamp: 'Restricted',
-    profileUrl: 'https://www.linkedin.com',
+    timestamp: 'Manual Verification Required',
+    profileUrl: null,
+    manualSearchUrl: senderLinks.linkedinManualSearch,
+    actionLabel: 'Manual Web Search',
+    requiresManualVerification: true,
     sourceType: 'unavailable',
     explanation: 'LinkedIn strictly blocks unauthenticated account existence checks to protect member privacy.',
     limitations: 'CyberShield adheres to ethical guidelines and does not attempt to bypass platform anti-scraping defenses.'
@@ -601,8 +654,10 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     category: 'Entertainment & Media',
     status: 'UNAVAILABLE',
     evidence: 'Direct enumeration restricted by platform authentication defenses',
-    timestamp: 'Restricted',
-    profileUrl: 'https://www.spotify.com',
+    timestamp: 'Unavailable',
+    profileUrl: null,
+    manualSearchUrl: null,
+    requiresManualVerification: true,
     sourceType: 'unavailable',
     explanation: 'Commercial streaming services enforce rate-limiting to prevent automated account discovery.',
     limitations: 'Passive verification is not supported without interactive authentication.'
