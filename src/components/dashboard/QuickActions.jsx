@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { FiCamera, FiCrosshair, FiLink, FiMaximize, FiKey, FiShield, FiLifeBuoy, FiCompass, FiArrowRight } from 'react-icons/fi';
+import { FiCamera, FiCrosshair, FiLink, FiMaximize, FiKey, FiShield, FiLifeBuoy, FiCompass, FiActivity, FiArrowRight } from 'react-icons/fi';
 import { ROUTES } from '../../constants/routes';
 
 const ACTIONS = [
@@ -11,6 +11,7 @@ const ACTIONS = [
   { icon: FiMaximize, title: 'QR Security Scanner', description: 'Analyze QR code destinations', path: ROUTES.QR_SCANNER, borderColor: 'border-l-primary', iconColor: 'text-primary' },
   { icon: FiKey, title: 'Password Security Lab', description: 'Check strength & entropy', path: ROUTES.PASSWORD_LAB, borderColor: 'border-l-accent', iconColor: 'text-accent' },
   { icon: FiShield, title: 'Security Command Center', description: 'Monitor overall risk', path: ROUTES.SECURITY_CENTER, borderColor: 'border-l-accent', iconColor: 'text-accent' },
+  { icon: FiActivity, title: 'Real-Time Threat Intelligence', description: 'MONITOR LIVE CYBER THREATS', path: ROUTES.THREAT_INTEL, borderColor: 'border-l-accent', iconColor: 'text-accent' },
 ];
 
 export default function QuickActions() {

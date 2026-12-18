@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { 
   FiMap, FiRefreshCw, FiWifiOff, FiCheckCircle, FiClock, 
-  FiInfo, FiX, FiActivity, FiArrowRight 
+  FiInfo, FiX, FiArrowRight 
 } from 'react-icons/fi';
 import Button from '../../common/Button';
 import InteractiveWorldMap from './InteractiveWorldMap';
@@ -18,7 +18,7 @@ import {
   getMapCameraForLocation 
 } from '../../../services/geoThreatService';
 import { setTransferredThreat } from '../../../services/imageHandoffService';
-import { WORLD_MAP_PATH } from '../../common/WorldMapData';
+import { ROUTES } from '../../../constants/routes';
 
 export default function LiveThreatMap({ isCompact = false }) {
   const location = useLocation();
@@ -134,7 +134,7 @@ export default function LiveThreatMap({ isCompact = false }) {
 
     return () => {
       isMountedRef.current = false;
-      controller.abort();
+      abortControllerRef.current?.abort();
     };
   }, [applyFeedResult]);
 
@@ -200,56 +200,129 @@ export default function LiveThreatMap({ isCompact = false }) {
   };
 
   // ==========================================
-  // COMPACT MODE (for Dashboard Widget)
+  // COMPACT MODE (for Dashboard Preview)
   // ==========================================
   if (isCompact) {
     const onlineCount = threats.filter(t => (t.evidence?.urlStatus || '').toLowerCase() === 'online').length;
+    const mappedCount = threats.filter(t => t.projectedX !== null && t.projectedY !== null).length;
 
     return (
-      <div className="flex flex-col w-full h-full bg-[#101A27] rounded-xl relative overflow-hidden border border-[#223244] shadow-sm min-h-[280px]">
-        <div className="relative w-full h-full min-h-[280px] bg-[#070B12] overflow-hidden">
-          {/* Top HUD Badge */}
-          <div className="absolute top-3 left-3 z-20 pointer-events-auto">
-            <div className="bg-[#101A27]/90 backdrop-blur-md border border-[#223244] p-3 rounded-xl shadow-lg">
-              <h4 className="text-xs font-semibold text-[#F1F5F9] uppercase tracking-wider mb-2 flex items-center gap-2 font-mono">
-                <FiActivity className="text-[#20D9D2]" size={14} /> Global Threat Telemetry
-              </h4>
-              <div className="flex gap-4 font-mono">
-                <div>
-                  <div className="text-[10px] text-[#A5B4C7] uppercase tracking-wider mb-0.5">URLhaus Indicators</div>
-                  <div className="text-xl font-bold text-[#20D9D2] leading-none">{threats.length}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#A5B4C7] uppercase tracking-wider mb-0.5">Online Hosts</div>
-                  <div className="text-xl font-bold text-[#10B981] leading-none">{onlineCount}</div>
-                </div>
-              </div>
-              <div className="mt-2 pt-2 border-t border-[#223244] text-[11px] text-[#A5B4C7] font-mono flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse" /> Live URLhaus Feed Active
-              </div>
+      <div className="bg-surface border border-border/70 rounded-xl p-5 flex flex-col gap-4 hover:border-border shadow-[0_8px_30px_var(--shadow-color)] transition-colors w-full min-w-0">
+        {/* Card Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isLoading || isRefreshing
+                    ? 'bg-warning animate-pulse'
+                    : connectionStatus === 'CONNECTED'
+                      ? 'bg-accent animate-pulse'
+                      : 'bg-danger'
+                }`}
+              />
+              <h3 className="text-xs font-semibold text-text-muted uppercase tracking-widest truncate">
+                LIVE GLOBAL THREAT MAP
+              </h3>
             </div>
+            <p className="text-[10px] font-mono text-text-secondary mt-1 truncate">
+              {isLoading && threats.length === 0
+                ? 'Syncing live URLhaus threat telemetry...'
+                : connectionStatus === 'CONNECTED'
+                  ? `URLhaus feed active • ${threats.length} indicators (${mappedCount} mapped, ${onlineCount} online hosts)`
+                  : 'Threat feed offline — retry to restore live telemetry'}
+            </p>
           </div>
 
-          {/* View Full Threat Map Button */}
-          <div className="absolute bottom-3 left-3 z-20 pointer-events-auto">
-            <Link to="/app/coming-soon/threat-map">
-              <Button variant="outline" className="text-xs py-1.5 px-3 bg-[#152334]/90 backdrop-blur-md shadow-lg border-[#20D9D2]/40 text-[#20D9D2] hover:bg-[#20D9D2]/10 font-semibold tracking-wider uppercase font-mono">
-                View Full Threat Map <FiArrowRight className="ml-1.5" size={13} />
-              </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => loadFeed(true)}
+              disabled={isLoading || isRefreshing}
+              title="Refresh threat map feed"
+              aria-label="Refresh threat map feed"
+              className="p-2 rounded-lg border border-border/60 bg-bg-elevated/40 text-text-secondary hover:text-accent hover:border-accent/40 disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <FiRefreshCw size={13} className={isLoading || isRefreshing ? 'animate-spin text-accent' : ''} />
+            </button>
+
+            <Link
+              to={ROUTES.THREAT_MAP}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/15 text-accent border border-accent/30 hover:bg-accent/25 text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              View Full Map <FiArrowRight size={13} />
             </Link>
           </div>
-
-          {/* SVG World Map Outline */}
-          <svg viewBox="0 0 800 400" className="absolute inset-0 w-full h-full opacity-80 z-10">
-            <defs>
-              <pattern id="dotGridCompact" width="10" height="10" patternUnits="userSpaceOnUse">
-                <circle cx="1" cy="1" r="0.6" fill="#20D9D2" opacity="0.15" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#dotGridCompact)" />
-            <path d={WORLD_MAP_PATH} fill="#101A27" stroke="#20D9D2" strokeOpacity="0.3" strokeWidth="0.5" />
-          </svg>
         </div>
+
+        {/* Error Banner */}
+        {fetchError && !isLoading && (
+          <div
+            role="alert"
+            className="bg-danger/10 border border-danger/30 rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-danger"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <FiWifiOff className="shrink-0" size={14} />
+              <span className="break-words">{fetchError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadFeed(true)}
+              disabled={isRefreshing}
+              className="px-2.5 py-1 rounded border border-danger/40 text-xs font-semibold hover:bg-danger/15 transition-colors cursor-pointer shrink-0"
+            >
+              Retry Feed
+            </button>
+          </div>
+        )}
+
+        {/* Interactive World Map Preview */}
+        <div className="relative w-full min-w-0">
+          <InteractiveWorldMap
+            threats={threats}
+            selectedThreat={selectedThreat}
+            onSelectThreat={handleSelectThreat}
+            isCompact={true}
+          />
+
+          {isLoading && threats.length === 0 && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#070B12]/70 backdrop-blur-[2px] rounded-xl pointer-events-none">
+              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#101A27]/95 border border-[#223244] text-xs font-mono text-[#20D9D2]">
+                <FiRefreshCw size={13} className="animate-spin" />
+                <span>Loading live threat markers...</span>
+              </div>
+            </div>
+          )}
+
+          {!isLoading && !fetchError && threats.length === 0 && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#070B12]/60 rounded-xl pointer-events-none">
+              <span className="px-3.5 py-2 rounded-lg bg-[#101A27]/90 border border-[#223244] text-xs font-mono text-[#A5B4C7]">
+                No threat indicators currently returned by feed.
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Selected Node Readout */}
+        {selectedThreat && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-bg-elevated/40 border border-border/50 text-xs min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent font-mono text-[10px] font-semibold uppercase shrink-0">
+                {selectedThreat.severity || 'Unknown'}
+              </span>
+              <span className="font-mono font-semibold text-text-primary truncate">
+                {selectedThreat.evidence?.host || selectedThreat.indicator}
+              </span>
+              <span className="text-text-muted font-mono text-[11px] truncate hidden sm:inline">
+                ({selectedThreat.hostingCountry || 'Unmapped'}
+                {selectedThreat.hostingCity ? `, ${selectedThreat.hostingCity}` : ''})
+              </span>
+            </div>
+            <span className="text-[10px] font-mono text-text-muted shrink-0">
+              Click any marker to inspect
+            </span>
+          </div>
+        )}
       </div>
     );
   }
