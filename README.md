@@ -53,9 +53,6 @@ Designed with an accessible dark blue/cyan enterprise interface (with dark/light
 - **Incident Command Center & Investigation Workspace** (`/app/incidents`, `/app/incidents/investigate`, `/app/incidents/report`): Incident triage backed by Redux Toolkit (`sampleCasesSlice`) and `localStorage`, plus live **BoundaryDNS** domain reputation lookups with validation, cancellation, and retry support.
 - **Additional Shared / Teammate Modules**: Smart URL Scanner (`/web-security/url-scanner`), QR Security Scanner (`/web-security/qr-scanner`), Fake Website Challenge (`/web-security/challenge`), Phishing Challenge (`/app/phishing-challenge`), CyberRescue Assistant (`/app/cyber-rescue`), Security Command Center (`/app/security-center`), and Settings (`/app/settings`).
 
-### Disabled / Reversible Modules
-
-- **Real-Time Threat Intelligence & Live Cyber Threat Map** (`/app/coming-soon/threat-intel`, `/app/coming-soon/threat-map`) are currently gated behind `ENABLE_THREAT_INTEL = false` and `ENABLE_THREAT_MAP = false` in [ComingSoonFeature.jsx](src/pages/features/ComingSoonFeature.jsx) and redirect to `/` in [App.jsx](src/App.jsx). Their components remain lazy-split so inactive bundles are not downloaded.
 
 ---
 
