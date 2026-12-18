@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import {
   analyzeEmailStructure,
+  buildSenderLookupLinks,
   discoverEmailFootprint,
   validateEmailAddress,
 } from './emailDiscoveryService';
@@ -128,6 +129,36 @@ describe('emailDiscoveryService', () => {
     await expect(
       discoverEmailFootprint('aborted@custom-corp.io', { signal: controller.signal })
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('generates URL-encoded sender lookup links and honest manual verification fallbacks instead of generic homepages', async () => {
+    const links = buildSenderLookupLinks('Alice+tag@Custom-Corp.io');
+    expect(links.whoisIcann).toBe('https://lookup.icann.org/en/lookup?q=custom-corp.io');
+    expect(links.googleDigMx).toBe('https://toolbox.googleapps.com/apps/dig/#MX/custom-corp.io');
+    expect(links.githubUserSearch).toBe('https://github.com/search?q=alice%2Btag%40custom-corp.io&type=users');
+    expect(links.gravatarVerify).toBe('https://en.gravatar.com/site/check/alice%2Btag%40custom-corp.io');
+
+    globalThis.Image = class MockImage {
+      set src(_val) {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    };
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('Offline'));
+
+    const res = await discoverEmailFootprint('alice+tag@custom-corp.io');
+    const whoisSvc = res.services.find((s) => s.id === 'email-structure');
+    const linkedinSvc = res.services.find((s) => s.id === 'linkedin');
+    const spotifySvc = res.services.find((s) => s.id === 'spotify');
+    const githubSvc = res.services.find((s) => s.id === 'github');
+
+    expect(whoisSvc.profileUrl).toContain('lookup.icann.org');
+    expect(whoisSvc.fallbackUrl).toContain('mxtoolbox.com');
+    expect(githubSvc.profileUrl).toContain('alice%2Btag%40custom-corp.io');
+    expect(linkedinSvc.profileUrl).toBeNull();
+    expect(linkedinSvc.manualSearchUrl).toContain('duckduckgo.com');
+    expect(linkedinSvc.requiresManualVerification).toBe(true);
+    expect(spotifySvc.profileUrl).toBeNull();
+    expect(spotifySvc.requiresManualVerification).toBe(true);
   });
 });
 

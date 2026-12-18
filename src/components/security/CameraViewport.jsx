@@ -13,6 +13,7 @@ export default function CameraViewport({
         ref={videoRef}
         aria-label="Live webcam security feed"
         className={`w-full h-full object-cover ${isCameraActive ? 'opacity-100' : 'opacity-0'}`}
+        autoPlay
         muted 
         playsInline
       />

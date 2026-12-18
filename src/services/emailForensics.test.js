@@ -107,5 +107,39 @@ describe('emailForensicsParser and emailForensicsAnalyzer', () => {
       },
     ]);
   });
+
+  it('produces calibrated Evidence Matrix statuses without saturating partial failures and supports discovery enrichment', () => {
+    const partialFail = parseRawEmail([
+      'Authentication-Results: mx.example.com; spf=softfail; dkim=pass; dmarc=pass',
+      'From: Alerts <alerts@partner-mail.example>',
+      'Reply-To: support@other-vendor.example',
+      'Subject: Account Check',
+    ].join('\n'));
+
+    const moderate = analyzeParsedEmail(partialFail);
+    expect(moderate.scoreAvailable).toBe(true);
+    expect(moderate.threatScore).toBe(20);
+    expect(moderate.risk.level).toBe('medium');
+
+    const matrixStatuses = Object.fromEntries(moderate.evidenceMatrix.map((m) => [m.id, m.status]));
+    expect(matrixStatuses['matrix-spf']).toBe('Suspicious');
+    expect(matrixStatuses['matrix-dkim']).toBe('Verified');
+    expect(matrixStatuses['matrix-dmarc']).toBe('Verified');
+    expect(matrixStatuses['matrix-routing']).toBe('Not Available');
+    expect(matrixStatuses['matrix-sender-osint']).toBe('Not Checked');
+
+    const enriched = analyzeParsedEmail(partialFail, {
+      discoveryResult: {
+        email: 'alerts@partner-mail.example',
+        domainInfo: { domain: 'mailinator.com', isDisposable: true },
+        exposure: { status: 'CLEAN' },
+        counts: { confirmed: 0 },
+      },
+    });
+    expect(enriched.threatScore).toBe(32);
+    expect(
+      enriched.evidenceMatrix.find((m) => m.id === 'matrix-sender-osint')?.status
+    ).toBe('Failed');
+  });
 });
 

@@ -14,6 +14,7 @@ import SenderInconsistenciesCard from '../../components/security/email-forensics
 import RoutingTimelineCard from '../../components/security/email-forensics/RoutingTimelineCard';
 import ExtractedUrlsCard from '../../components/security/email-forensics/ExtractedUrlsCard';
 import RawHeadersViewer from '../../components/security/email-forensics/RawHeadersViewer';
+import EmailEvidenceMatrix from '../../components/security/email-forensics/EmailEvidenceMatrix';
 import EmailDiscoverySection from '../../components/security/email-discovery/EmailDiscoverySection';
 import { parseRawEmail } from '../../services/emailForensicsParser';
 import { analyzeParsedEmail } from '../../services/emailForensicsAnalyzer';
@@ -157,6 +158,16 @@ export default function EmailForensicsLab() {
     window.print();
   };
 
+  const handleDiscoveryUpdate = useCallback((res) => {
+    setDiscoveryResult(res);
+    if (parsedEmail) {
+      const updated = analyzeParsedEmail(parsedEmail, { discoveryResult: res });
+      if (updated) {
+        setAnalysisResult(updated);
+      }
+    }
+  }, [parsedEmail]);
+
   const risk = analysisResult?.risk || {
     level: 'low',
     label: 'Low Inconsistency',
@@ -169,7 +180,7 @@ export default function EmailForensicsLab() {
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto w-full min-w-0 pb-12 animate-fade-in text-text-primary">
+    <div className="space-y-8 max-w-7xl mx-auto w-full min-w-0 pb-14 animate-fade-in text-text-primary">
       
       {/* 1. PAGE HEADER */}
       <PageHeader
@@ -518,12 +529,25 @@ export default function EmailForensicsLab() {
             </div>
 
           </div>
+
+          <EmailEvidenceMatrix
+            matrix={analysisResult.evidenceMatrix}
+            scoreAvailable={analysisResult.scoreAvailable}
+            threatScore={analysisResult.threatScore}
+            onRunSenderDiscovery={() => {
+              setActiveTab('sender');
+              setTimeout(() => {
+                const el = document.getElementById('investigate-sender-tool');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }, 50);
+            }}
+          />
         </div>
       )}
 
       {/* 4. STAGE 3: INVESTIGATE FURTHER (On-Demand Forensic Tools) */}
       {analysisResult && parsedEmail && !isAnalyzing && (
-        <div id="stage-3-investigate-further" className="space-y-4 pt-2">
+        <div id="stage-3-investigate-further" className="space-y-5 pt-4">
           
           <div className="flex items-center justify-between pb-1 border-b border-border/50">
             <div className="flex items-center gap-2">
@@ -782,7 +806,7 @@ export default function EmailForensicsLab() {
                 <EmailDiscoverySection
                   initialEmail={parsedEmail.from?.address || ''}
                   replyToEmail={parsedEmail.replyTo?.address || ''}
-                  onDiscoveryUpdate={(res) => setDiscoveryResult(res)}
+                  onDiscoveryUpdate={handleDiscoveryUpdate}
                 />
               </div>
             )}

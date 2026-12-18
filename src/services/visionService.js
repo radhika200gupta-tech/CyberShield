@@ -18,20 +18,20 @@ export function getCameraErrorMessage(err) {
     case 'NotAllowedError':
     case 'PermissionDeniedError':
     case 'SecurityError':
-      return 'CAMERA PERMISSION DENIED. Browser camera permission was refused. Please grant permission in your browser address bar settings to proceed.';
+      return 'CAMERA PERMISSION DENIED. Browser camera access was blocked or dismissed. Open your browser address-bar camera/site-settings icon, set Camera to "Allow" (or clear the site block), and click Retry.';
     case 'NotFoundError':
     case 'DevicesNotFoundError':
-      return 'NO CAMERA DETECTED. No video input device was found. Please connect a webcam or verify operating-system camera privacy settings.';
+      return 'NO CAMERA DETECTED. No video input device was found. Connect a webcam or check operating-system camera privacy permissions, then try again.';
     case 'NotReadableError':
     case 'TrackStartError':
-      return 'CAMERA ALREADY IN USE. The webcam could not be opened because another application or browser tab is already using it, or hardware access failed.';
+      return 'CAMERA ALREADY IN USE. Another application or browser tab is currently holding the webcam, or hardware initialization failed.';
     case 'OverconstrainedError':
     case 'ConstraintNotSatisfiedError':
-      return 'CAMERA CONSTRAINT ERROR. The connected webcam does not support the requested video configuration.';
+      return 'CAMERA CONSTRAINT ERROR. Your webcam does not support the requested HD resolution constraints.';
     case 'AbortError':
       return 'CAMERA INITIALIZATION ABORTED. Camera startup was interrupted before a video stream became ready.';
     default:
-      return 'CAMERA HARDWARE ERROR. Unable to access a local video input device. Please check hardware connection or close applications using the webcam.';
+      return 'CAMERA HARDWARE ERROR. Unable to access a local video input device. Check hardware connection or close applications using the webcam.';
   }
 }
 
@@ -127,9 +127,20 @@ class VisionService {
     let acquiredStream = null;
 
     try {
-      acquiredStream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }
-      });
+      try {
+        acquiredStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }
+        });
+      } catch (constraintErr) {
+        if (
+          constraintErr?.name === 'OverconstrainedError' ||
+          constraintErr?.name === 'ConstraintNotSatisfiedError'
+        ) {
+          acquiredStream = await navigator.mediaDevices.getUserMedia({ video: true });
+        } else {
+          throw constraintErr;
+        }
+      }
 
       // If stopCamera() ran or another start superseded this request while awaiting permission
       if (!this.isStarting || attemptId !== this.startAttemptId) {

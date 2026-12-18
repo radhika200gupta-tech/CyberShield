@@ -321,4 +321,32 @@ describe('WebcamSecurityLab and visionService lifecycle', () => {
     expect(track.stop).toHaveBeenCalledTimes(1);
     expect(track.readyState).toBe('ended');
   });
+
+  it('falls back to generic { video: true } constraints if HD video constraints throw OverconstrainedError', async () => {
+    const { stream } = createMockStream();
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Overconstrained'), { name: 'OverconstrainedError' }))
+      .mockResolvedValueOnce(stream);
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        getUserMedia,
+        enumerateDevices: vi.fn().mockResolvedValue([]),
+      },
+      configurable: true,
+    });
+
+    const { container } = render(<WebcamSecurityLab />);
+    const videoEl = container.querySelector('video');
+    makeReadyVideo(videoEl, { readyState: 2 });
+
+    fireEvent.click(screen.getByRole('button', { name: /START CAMERA/i }));
+
+    await waitFor(() => {
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+    });
+    expect(getUserMedia).toHaveBeenNthCalledWith(2, { video: true });
+    expect(await screen.findByText(/LIVE STREAM/i)).toBeInTheDocument();
+  });
 });

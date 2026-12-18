@@ -25,7 +25,7 @@ export default function Dashboard() {
       : 0;
 
   return (
-    <div className="space-y-6 max-w-[1400px] w-full min-w-0 mx-auto pb-8 animate-fade-in">
+    <div className="space-y-8 max-w-[1400px] w-full min-w-0 mx-auto pb-10 animate-fade-in">
       
       {/* 1. PREMIUM HEADER / SECURITY STATUS */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-border/50 pb-5 w-full min-w-0">
@@ -50,7 +50,7 @@ export default function Dashboard() {
       </div>
 
       {/* 2. SECURITY OVERVIEW */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full min-w-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 w-full min-w-0">
         <StatCard icon={FiShield} label="Security Score" value={dashboardCards.securityScore} suffix="/100" color="primary" trend={{ positive: true, label: '4 pts this week' }} />
         <StatCard icon={FiAlertTriangle} label="Threats Detected" value={dashboardCards.threatsDetected} color="danger" trend={{ positive: false, label: '3 more than last week' }} />
         <StatCard icon={FiLink} label="Safe URLs" value={dashboardCards.safeUrls} color="success" trend={{ positive: true, label: '12 scanned today' }} />
@@ -69,8 +69,8 @@ export default function Dashboard() {
           <h2 className="text-xs font-semibold text-text-muted uppercase tracking-widest">Security Intelligence</h2>
         </div>
         
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 w-full min-w-0">
-          <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 w-full min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 w-full min-w-0">
+          <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-5 w-full min-w-0">
             <ChartCard title="Weekly Threat Activity" subtitle="Detections over the last 7 days">
               <WeeklyThreatsChart data={weeklyThreats} />
             </ChartCard>
@@ -109,13 +109,13 @@ export default function Dashboard() {
         </div>
 
         {/* LIVE GLOBAL THREAT MAP PREVIEW */}
-        <div className="mt-4 w-full min-w-0">
+        <div className="mt-6 w-full min-w-0">
           <LiveThreatMapPreview isCompact={true} />
         </div>
       </div>
 
       {/* 6. SECURITY INSIGHTS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-4 w-full min-w-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 pt-2 w-full min-w-0">
         <div className="p-4 rounded-xl border border-border/30 bg-bg-elevated/20 flex items-start gap-3 min-w-0">
            <FiCpu className="text-accent shrink-0 mt-0.5" size={16} />
            <div className="min-w-0 flex-1">

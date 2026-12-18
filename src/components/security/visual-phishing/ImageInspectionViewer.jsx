@@ -14,9 +14,17 @@ export default function ImageInspectionViewer({
 }) {
   const containerRef = useRef(null);
   const imgRef = useRef(null);
+  const [trackedImageUrl, setTrackedImageUrl] = useState(imageUrl);
   const [imgDims, setImgDims] = useState({ naturalWidth: 0, naturalHeight: 0 });
   const [renderedDims, setRenderedDims] = useState({ width: 0, height: 0 });
   const [zoomLevel, setZoomLevel] = useState(1);
+
+  if (imageUrl !== trackedImageUrl) {
+    setTrackedImageUrl(imageUrl);
+    setZoomLevel(1);
+    setImgDims({ naturalWidth: 0, naturalHeight: 0 });
+    setRenderedDims({ width: 0, height: 0 });
+  }
 
   const updateRenderedDims = useCallback(() => {
     if (imgRef.current) {
@@ -178,13 +186,13 @@ export default function ImageInspectionViewer({
       {/* Main Image Viewport */}
       <div 
         ref={containerRef}
-        className="relative flex-1 min-h-[380px] sm:min-h-[420px] max-h-[460px] p-4 flex overflow-auto custom-scrollbar bg-bg/50"
+        className="relative flex-1 min-h-[380px] sm:min-h-[420px] max-h-[480px] p-5 flex overflow-auto custom-scrollbar bg-bg/50"
       >
         {imageUrl ? (
           <div
             className="m-auto shrink-0"
             style={
-              renderedDims.width > 0 && renderedDims.height > 0
+              zoomLevel !== 1 && renderedDims.width > 0 && renderedDims.height > 0
                 ? {
                     width: renderedDims.width * zoomLevel,
                     height: renderedDims.height * zoomLevel,
@@ -193,7 +201,7 @@ export default function ImageInspectionViewer({
             }
           >
             <div 
-              className="relative inline-block origin-top-left transition-transform duration-200 ease-out"
+              className="relative inline-block origin-top-left"
               style={zoomLevel !== 1 ? { transform: `scale(${zoomLevel})` } : undefined}
             >
               <img 
@@ -201,9 +209,7 @@ export default function ImageInspectionViewer({
                 src={imageUrl} 
                 alt="Screenshot Under Inspection" 
                 onLoad={handleImageLoad}
-                className={`max-w-full max-h-[420px] object-contain rounded-lg shadow-xl border border-border/70 transition-all duration-300 block ${
-                  isAnalyzing ? 'opacity-40 blur-[1px]' : 'opacity-100'
-                }`}
+                className="max-w-full max-h-[420px] object-contain rounded-lg shadow-xl border border-border/70 block opacity-100"
               />
               
               {/* Visual Bounding Boxes Overlay */}
@@ -239,12 +245,12 @@ export default function ImageInspectionViewer({
           </div>
         )}
 
-        {/* Live Scanline & Progress Overlay */}
+        {/* Non-shifting Processing Overlay */}
         {isAnalyzing && (
-          <div className="absolute inset-0 pointer-events-none z-20 flex flex-col items-center justify-center p-6 bg-bg/40 backdrop-blur-[2px]">
+          <div className="absolute inset-0 pointer-events-none z-20 flex flex-col items-center justify-center p-6 bg-bg/35">
             <div className="bg-bg-elevated/95 border border-accent/40 rounded-xl p-5 shadow-2xl text-center max-w-sm w-full mx-auto">
               <div className="w-10 h-10 rounded-full bg-accent/10 border border-accent/30 flex items-center justify-center mx-auto mb-3">
-                <span className="w-3 h-3 rounded-full bg-accent animate-ping" />
+                <span className="w-3 h-3 rounded-full bg-accent animate-pulse" />
               </div>
               <h4 className="text-xs font-mono font-semibold text-accent uppercase tracking-wider mb-1">
                 OCR & Heuristics Scanning
@@ -255,22 +261,15 @@ export default function ImageInspectionViewer({
               <div className="w-full h-1.5 bg-surface rounded-full overflow-hidden mt-3 border border-border">
                 <motion.div 
                   className="h-full bg-accent shadow-[0_0_8px_rgba(36,216,197,0.8)]"
-                  initial={{ width: '10%' }}
-                  animate={{ width: ['10%', '65%', '90%', '98%'] }}
-                  transition={{ duration: 4, ease: "easeInOut" }}
+                  initial={{ width: '15%' }}
+                  animate={{ width: '92%' }}
+                  transition={{ duration: 2.5, ease: "easeOut" }}
                 />
               </div>
               <span className="text-xs text-text-muted font-mono mt-2 block">
                 Local WebAssembly Optical Engine
               </span>
             </div>
-
-            {/* Glowing horizontal scanline */}
-            <motion.div 
-              className="absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-accent to-transparent shadow-[0_0_15px_rgba(36,216,197,0.9)]"
-              animate={{ top: ['0%', '100%', '0%'] }}
-              transition={{ duration: 2.5, repeat: Infinity, ease: 'linear' }}
-            />
           </div>
         )}
       </div>

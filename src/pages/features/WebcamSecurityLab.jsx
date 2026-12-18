@@ -341,7 +341,7 @@ export default function WebcamSecurityLab() {
   }) || [];
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto w-full min-w-0 pb-16 animate-fade-in text-text-primary">
+    <div className="space-y-8 max-w-7xl mx-auto w-full min-w-0 pb-16 animate-fade-in text-text-primary">
       
       {/* 1. PAGE HEADER */}
       <PageHeader
@@ -352,7 +352,7 @@ export default function WebcamSecurityLab() {
       >
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Live Camera Status Indicator (A) */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border text-xs sm:text-sm font-mono">
+          <div className="flex items-center text-xs sm:text-sm font-mono">
             {isInitializing ? (
               <span className="flex items-center gap-2 text-amber-400 font-semibold bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
