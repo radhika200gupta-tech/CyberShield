@@ -10,8 +10,7 @@ import MonthlyScansChart from '../components/charts/MonthlyScansChart';
 import RiskDistributionChart from '../components/charts/RiskDistributionChart';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../constants/routes';
-// REVERSIBLE REMOVAL: Uncomment alongside LiveThreatMapPreview JSX below to restore
-// import { LiveThreatMapPreview } from './features/ComingSoonFeature';
+import { LiveThreatMapPreview } from './features/ComingSoonFeature';
 import {
   dashboardCards, weeklyThreats, monthlyScans, riskDistribution, recentActivity,
 } from '../data/mockDashboard';
@@ -81,10 +80,6 @@ export default function Dashboard() {
             <ChartCard title="Risk Distribution" subtitle="Breakdown of all scans by risk level">
               <RiskDistributionChart data={riskDistribution} />
             </ChartCard>
-            {/* REVERSIBLE REMOVAL: To restore Live Cyber Threat Map preview, uncomment below:
-            <div className="h-full flex flex-col justify-stretch min-w-0 w-full">
-               <LiveThreatMapPreview isCompact={true} />
-            </div> */}
             <div className="h-full flex flex-col justify-between p-5 rounded-card border border-border bg-surface shadow-xs min-h-[200px]">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -111,6 +106,11 @@ export default function Dashboard() {
           <div className="lg:col-span-1 w-full min-w-0">
             <RecentActivity activity={recentActivity} />
           </div>
+        </div>
+
+        {/* LIVE GLOBAL THREAT MAP PREVIEW */}
+        <div className="mt-4 w-full min-w-0">
+          <LiveThreatMapPreview isCompact={true} />
         </div>
       </div>
 
