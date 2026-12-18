@@ -131,12 +131,37 @@ describe('emailDiscoveryService', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  it('generates URL-encoded sender lookup links and honest manual verification fallbacks instead of generic homepages', async () => {
-    const links = buildSenderLookupLinks('Alice+tag@Custom-Corp.io');
-    expect(links.whoisIcann).toBe('https://lookup.icann.org/en/lookup?q=custom-corp.io');
-    expect(links.googleDigMx).toBe('https://toolbox.googleapps.com/apps/dig/#MX/custom-corp.io');
-    expect(links.githubUserSearch).toBe('https://github.com/search?q=alice%2Btag%40custom-corp.io&type=users');
-    expect(links.gravatarVerify).toBe('https://en.gravatar.com/site/check/alice%2Btag%40custom-corp.io');
+  it('builds URL-encoded lookup & fallback destinations for all services and guards empty inputs', async () => {
+    const emptyLinks = buildSenderLookupLinks('', '', '');
+    expect(emptyLinks.githubUserSearch).toBeNull();
+    expect(emptyLinks.linkedinPeopleSearch).toBeNull();
+    expect(emptyLinks.whoisCom).toBeNull();
+    expect(emptyLinks.gravatarVerify).toBeNull();
+    expect(emptyLinks.openpgpSearch).toBeNull();
+    expect(emptyLinks.googleDigMx).toBeNull();
+    expect(emptyLinks.mxToolbox).toBeNull();
+
+    const links = buildSenderLookupLinks('Alice+ops&1@Sub.Custom-Corp.io', '', 'Alice O\'Connor');
+    expect(links.whoisCom).toBe('https://www.whois.com/whois/sub.custom-corp.io');
+    expect(links.whoisIcann).toBe('https://lookup.icann.org/en/lookup?name=sub.custom-corp.io');
+    expect(links.googleDigMx).toBe('https://toolbox.googleapps.com/apps/dig/#MX/sub.custom-corp.io');
+    expect(links.mxToolbox).toBe('https://mxtoolbox.com/SuperTool.aspx?action=mx%3asub.custom-corp.io');
+    expect(links.githubUserSearch).toBe(
+      'https://github.com/search?q=alice%2Bops%261%40sub.custom-corp.io&type=users'
+    );
+    expect(links.githubNameSearch).toBe("https://github.com/search?q=Alice%20O'Connor&type=users");
+    expect(links.gravatarVerify).toBe(
+      'https://gravatar.com/site/check/alice%2Bops%261%40sub.custom-corp.io'
+    );
+    expect(links.openpgpSearch).toBe(
+      'https://keys.openpgp.org/search?q=alice%2Bops%261%40sub.custom-corp.io'
+    );
+    expect(links.linkedinPeopleSearch).toBe(
+      "https://www.linkedin.com/search/results/people/?keywords=Alice%20O'Connor"
+    );
+    expect(links.linkedinWebFallback).toBe(
+      `https://duckduckgo.com/?q=${encodeURIComponent('"Alice O\'Connor" site:linkedin.com')}`
+    );
 
     globalThis.Image = class MockImage {
       set src(_val) {
@@ -145,20 +170,74 @@ describe('emailDiscoveryService', () => {
     };
     globalThis.fetch = vi.fn().mockRejectedValue(new Error('Offline'));
 
-    const res = await discoverEmailFootprint('alice+tag@custom-corp.io');
+    const res = await discoverEmailFootprint('alice+tag@custom-corp.io', {
+      senderName: 'Alice Tag',
+    });
     const whoisSvc = res.services.find((s) => s.id === 'email-structure');
+    const gravatarSvc = res.services.find((s) => s.id === 'gravatar');
+    const openpgpSvc = res.services.find((s) => s.id === 'openpgp');
+    const googleSvc = res.services.find((s) => s.id === 'google');
+    const msSvc = res.services.find((s) => s.id === 'microsoft');
     const linkedinSvc = res.services.find((s) => s.id === 'linkedin');
     const spotifySvc = res.services.find((s) => s.id === 'spotify');
     const githubSvc = res.services.find((s) => s.id === 'github');
 
-    expect(whoisSvc.profileUrl).toContain('lookup.icann.org');
-    expect(whoisSvc.fallbackUrl).toContain('mxtoolbox.com');
-    expect(githubSvc.profileUrl).toContain('alice%2Btag%40custom-corp.io');
-    expect(linkedinSvc.profileUrl).toBeNull();
-    expect(linkedinSvc.manualSearchUrl).toContain('duckduckgo.com');
-    expect(linkedinSvc.requiresManualVerification).toBe(true);
-    expect(spotifySvc.profileUrl).toBeNull();
+    expect(whoisSvc.profileUrl).toBe('https://www.whois.com/whois/custom-corp.io');
+    expect(whoisSvc.fallbackUrl).toBe('https://lookup.icann.org/en/lookup?name=custom-corp.io');
+    expect(gravatarSvc.profileUrl).toBe(
+      'https://gravatar.com/site/check/alice%2Btag%40custom-corp.io'
+    );
+    expect(openpgpSvc.profileUrl).toBe(
+      'https://keys.openpgp.org/search?q=alice%2Btag%40custom-corp.io'
+    );
+    expect(openpgpSvc.fallbackUrl).toBe('https://keys.openpgp.org/');
+    expect(googleSvc.profileUrl).toBe('https://toolbox.googleapps.com/apps/dig/#MX/custom-corp.io');
+    expect(msSvc.profileUrl).toBe('https://mxtoolbox.com/SuperTool.aspx?action=mx%3acustom-corp.io');
+    expect(githubSvc.profileUrl).toBe(
+      'https://github.com/search?q=alice%2Btag%40custom-corp.io&type=users'
+    );
+    expect(githubSvc.fallbackUrl).toBe('https://github.com/search?q=Alice%20Tag&type=users');
+    expect(linkedinSvc.profileUrl).toBe(
+      'https://www.linkedin.com/search/results/people/?keywords=Alice%20Tag'
+    );
+    expect(linkedinSvc.fallbackUrl).toContain('duckduckgo.com');
+    expect(linkedinSvc.requiresLogin).toBe(true);
+    expect(linkedinSvc.status).toBe('UNAVAILABLE');
+    expect(spotifySvc.profileUrl).toContain('open.spotify.com/search/Alice%20Tag');
     expect(spotifySvc.requiresManualVerification).toBe(true);
+  });
+
+  it('uses verified GitHub profile URL only when GitHub API returns an actual match', async () => {
+    globalThis.Image = class MockImage {
+      set src(_val) {
+        setTimeout(() => this.onload?.(), 0);
+      }
+    };
+    globalThis.fetch = vi.fn((url) => {
+      if (url.includes('api.github.com')) {
+        return Promise.resolve({
+          status: 200,
+          json: async () => ({
+            total_count: 1,
+            items: [
+              {
+                login: 'verified-dev',
+                id: 42,
+                html_url: 'https://github.com/verified-dev',
+                avatar_url: 'https://avatars.githubusercontent.com/u/42?v=4',
+              },
+            ],
+          }),
+        });
+      }
+      return Promise.resolve({ status: 404 });
+    });
+
+    const matched = await discoverEmailFootprint('dev@custom-corp.io');
+    const githubSvc = matched.services.find((s) => s.id === 'github');
+    expect(githubSvc.status).toBe('POSSIBLE_MATCH');
+    expect(githubSvc.profileUrl).toBe('https://github.com/verified-dev');
+    expect(githubSvc.fallbackUrl).toBe('https://github.com/search?q=dev%40custom-corp.io&type=users');
   });
 });
 

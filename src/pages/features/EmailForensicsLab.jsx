@@ -806,6 +806,7 @@ export default function EmailForensicsLab() {
                 <EmailDiscoverySection
                   initialEmail={parsedEmail.from?.address || ''}
                   replyToEmail={parsedEmail.replyTo?.address || ''}
+                  senderName={parsedEmail.from?.name || ''}
                   onDiscoveryUpdate={handleDiscoveryUpdate}
                 />
               </div>

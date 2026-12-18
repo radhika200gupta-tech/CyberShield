@@ -203,6 +203,7 @@ function getNextActionAdvice(service) {
 
 export default function ServiceCard({ service }) {
   const [showDetails, setShowDetails] = useState(false);
+  const [linkOpened, setLinkOpened] = useState(false);
 
   if (!service) return null;
 
@@ -213,7 +214,7 @@ export default function ServiceCard({ service }) {
   const sourceInfo = getSourceBadge(service.sourceType || (service.status === 'UNAVAILABLE' ? 'unavailable' : 'local_analysis'));
   const nextStepAdvice = getNextActionAdvice(service);
 
-  // Determine external URL and action button label (avoid generic blocked homepages)
+  // Determine external URL and action button label (never generate generic blocked homepage URLs)
   let actionUrl = null;
   let actionLabel = service.actionLabel || 'Open Service';
   const fallbackUrl = service.fallbackUrl || null;
@@ -223,16 +224,16 @@ export default function ServiceCard({ service }) {
     actionUrl = service.profileUrl;
     actionLabel = service.actionLabel || 'View Source';
   } else if (service.status === 'UNAVAILABLE') {
-    if (service.manualSearchUrl) {
+    if (service.profileUrl) {
+      actionUrl = service.profileUrl;
+      actionLabel = service.actionLabel || 'Open Service';
+    } else if (service.manualSearchUrl) {
       actionUrl = service.manualSearchUrl;
       actionLabel = service.actionLabel || 'Manual Search';
-    } else if (service.profileUrl) {
-      actionUrl = service.profileUrl;
-      actionLabel = service.actionLabel || 'Search Registry';
     }
   } else if (service.profileUrl) {
     actionUrl = service.profileUrl;
-    actionLabel = service.actionLabel || 'Inspect Lookup';
+    actionLabel = service.actionLabel || 'Open Service';
   } else if (brand.officialUrl) {
     actionUrl = brand.officialUrl;
     actionLabel = 'Open Service';
@@ -319,48 +320,67 @@ export default function ServiceCard({ service }) {
       )}
 
       {/* Bottom Footer: View details control & Safe Action Button */}
-      <div className="pt-3 border-t border-border/40 flex items-center justify-between gap-2 mt-3">
-        {/* Toggle Details Button (Requirement 4.C) */}
-        <button
-          type="button"
-          onClick={() => setShowDetails(!showDetails)}
-          className="inline-flex items-center gap-1.5 text-xs font-mono text-text-muted hover:text-text-primary transition-colors cursor-pointer"
-        >
-          {showDetails ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
-          <span>{showDetails ? 'Hide details' : 'View details'}</span>
-        </button>
+      <div className="pt-3 border-t border-border/40 space-y-2 mt-3">
+        <div className="flex items-center justify-between gap-2">
+          {/* Toggle Details Button (Requirement 4.C) */}
+          <button
+            type="button"
+            onClick={() => setShowDetails(!showDetails)}
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-text-muted hover:text-text-primary transition-colors cursor-pointer shrink-0"
+          >
+            {showDetails ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
+            <span>{showDetails ? 'Hide details' : 'View details'}</span>
+          </button>
 
-        {/* Action Button(s): Target-specific lookup, fallback, or honest unavailable notice */}
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          {fallbackUrl && (
-            <a
-              href={fallbackUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-bg-elevated/70 border border-border/70 hover:border-accent/40 text-[11px] text-text-muted hover:text-accent transition-colors font-mono cursor-pointer"
-              title={`${fallbackLabel}: ${service.name}`}
-            >
-              <span>{fallbackLabel}</span>
-              <FiExternalLink size={10} />
-            </a>
-          )}
-          {actionUrl ? (
-            <a
-              href={actionUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-bg-elevated border border-border hover:border-accent/40 text-xs text-text-secondary hover:text-accent transition-colors font-mono cursor-pointer"
-              title={`${actionLabel}: ${service.name}`}
-            >
-              <span>{actionLabel}</span>
-              <FiExternalLink size={11} />
-            </a>
-          ) : service.requiresManualVerification ? (
-            <span className="text-[11px] font-mono text-text-muted px-2 py-0.5 rounded bg-bg-elevated/60 border border-border/60">
-              Manual Verification Required
-            </span>
-          ) : null}
+          {/* Action Button(s): Target-specific lookup, fallback, and explicit manual/login notice */}
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            {service.requiresLogin && (
+              <span className="text-[11px] font-mono text-amber-400 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30">
+                Login Required
+              </span>
+            )}
+            {fallbackUrl && (
+              <a
+                href={fallbackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setLinkOpened(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-bg-elevated/70 border border-border/70 hover:border-accent/40 text-[11px] text-text-muted hover:text-accent transition-colors font-mono cursor-pointer"
+                aria-label={`${fallbackLabel} fallback for ${service.name}`}
+                title={`${fallbackLabel}: ${service.name}`}
+              >
+                <span>{fallbackLabel}</span>
+                <FiExternalLink size={10} />
+              </a>
+            )}
+            {actionUrl ? (
+              <a
+                href={actionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setLinkOpened(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-bg-elevated border border-border hover:border-accent/40 text-xs text-text-secondary hover:text-accent transition-colors font-mono cursor-pointer"
+                aria-label={`Open Service: ${service.name} (${actionLabel})`}
+                title={`${actionLabel}: ${service.name}`}
+              >
+                <span>{actionLabel}</span>
+                <FiExternalLink size={11} />
+              </a>
+            ) : (
+              <span className="text-[11px] font-mono text-text-muted px-2 py-0.5 rounded bg-bg-elevated/60 border border-border/60">
+                {service.requiresManualVerification ? 'Manual Verification Required' : 'Unavailable'}
+              </span>
+            )}
+          </div>
         </div>
+
+        {linkOpened && (
+          <p className="text-[11px] font-mono text-text-muted leading-snug">
+            {service.requiresLogin
+              ? 'External search opened — sign in to the provider to review results (opening a link does not verify a profile).'
+              : 'Lookup opened externally — inspect results manually (link navigation alone does not confirm verification).'}
+          </p>
+        )}
       </div>
 
     </div>

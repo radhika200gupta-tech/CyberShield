@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import EmailForensicsLab from './EmailForensicsLab';
 import EmailAccountDiscovery from './EmailAccountDiscovery';
+import ServiceCard from '../../components/security/email-discovery/ServiceCard';
 import * as discoveryService from '../../services/emailDiscoveryService';
 
 describe('EmailForensicsLab and EmailAccountDiscovery UI', () => {
@@ -130,6 +131,54 @@ describe('EmailForensicsLab and EmailAccountDiscovery UI', () => {
     await user.click(screen.getByRole('button', { name: /investigate email/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/valid email/i);
     expect(discoverSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders safe Open Service and fallback navigation links without upgrading verification status on click', async () => {
+    const user = userEvent.setup();
+    render(
+      <ServiceCard
+        service={{
+          id: 'linkedin',
+          name: 'LinkedIn Professional Network',
+          category: 'Professional Networks',
+          status: 'UNAVAILABLE',
+          sourceType: 'unavailable',
+          evidence: 'Direct automated lookup restricted; manual people search requires LinkedIn sign-in',
+          timestamp: 'Login Required',
+          profileUrl: 'https://www.linkedin.com/search/results/people/?keywords=Sarah%20Jenkins',
+          fallbackUrl: 'https://duckduckgo.com/?q=%22Sarah%20Jenkins%22%20site%3Alinkedin.com',
+          actionLabel: 'LinkedIn People Search',
+          fallbackLabel: 'Web Search Fallback',
+          requiresLogin: true,
+          requiresManualVerification: true,
+          explanation: 'LinkedIn restricts unauthenticated profile discovery.',
+          limitations: 'Requires manual LinkedIn authentication.',
+        }}
+      />
+    );
+
+    expect(screen.getByText('Login Required')).toBeInTheDocument();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+
+    const primaryLink = screen.getByRole('link', { name: /Open Service: LinkedIn Professional Network/i });
+    expect(primaryLink).toHaveAttribute(
+      'href',
+      'https://www.linkedin.com/search/results/people/?keywords=Sarah%20Jenkins'
+    );
+    expect(primaryLink).toHaveAttribute('target', '_blank');
+    expect(primaryLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+    const fallbackLink = screen.getByRole('link', { name: /Web Search Fallback fallback/i });
+    expect(fallbackLink).toHaveAttribute(
+      'href',
+      'https://duckduckgo.com/?q=%22Sarah%20Jenkins%22%20site%3Alinkedin.com'
+    );
+
+    await user.click(primaryLink);
+    expect(
+      screen.getByText(/opening a link does not verify a profile/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Found$/i)).not.toBeInTheDocument();
   });
 });
 

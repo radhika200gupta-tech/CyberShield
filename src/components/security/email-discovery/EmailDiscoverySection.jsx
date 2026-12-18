@@ -12,6 +12,7 @@ import { SAMPLE_DISCOVERY_SCENARIOS } from '../../../data/sampleEmailDiscoveryDa
 export default function EmailDiscoverySection({
   initialEmail = '',
   replyToEmail = '',
+  senderName = '',
   onDiscoveryUpdate = null
 }) {
   const [emailInput, setEmailInput] = useState(initialEmail);
@@ -72,8 +73,15 @@ export default function EmailDiscoverySection({
     setProgressMsg('Initiating passive email footprint investigation...');
 
     try {
+      const effectiveSenderName =
+        options.senderName !== undefined
+          ? options.senderName
+          : trimmed.toLowerCase() === (initialEmail || '').trim().toLowerCase()
+          ? senderName
+          : '';
       const result = await discoverEmailFootprint(trimmed, {
         ...options,
+        senderName: effectiveSenderName,
         signal: controller.signal,
         onProgress: (msg) => {
           if (isMountedRef.current && !controller.signal.aborted) setProgressMsg(msg);
@@ -97,7 +105,7 @@ export default function EmailDiscoverySection({
         setProgressMsg('');
       }
     }
-  }, [emailInput, onDiscoveryUpdate]);
+  }, [emailInput, initialEmail, senderName, onDiscoveryUpdate]);
 
   const handleRetry = () => {
     if (!lastQuery || isAnalyzing) return;

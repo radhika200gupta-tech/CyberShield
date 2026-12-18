@@ -156,28 +156,50 @@ export function analyzeEmailDomain(domain) {
 }
 
 /**
- * Build URL-encoded public investigation links and fallbacks for a target sender
+ * Build URL-encoded public investigation links and fallbacks for a target sender.
+ * Never invents handles or builds broken URLs from empty values.
  */
-export function buildSenderLookupLinks(email = '', domain = '') {
+export function buildSenderLookupLinks(email = '', domain = '', senderName = '') {
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanDomain = String(domain || (cleanEmail.includes('@') ? cleanEmail.split('@')[1] : '')).trim().toLowerCase();
-  const encodedEmail = encodeURIComponent(cleanEmail);
-  const encodedDomain = encodeURIComponent(cleanDomain);
+  const hasValidAt = cleanEmail.includes('@') && !cleanEmail.startsWith('@') && !cleanEmail.endsWith('@');
+  const extractedLocal = hasValidAt ? cleanEmail.split('@')[0].trim() : '';
+  const extractedDomain = hasValidAt ? cleanEmail.split('@')[1].trim() : '';
+  const cleanDomain = String(domain || extractedDomain).trim().toLowerCase();
+  const cleanSenderName = String(senderName || '').trim().replace(/^["']|["']$/g, '');
+
+  const encodedEmail = cleanEmail ? encodeURIComponent(cleanEmail) : '';
+  const encodedDomain = cleanDomain ? encodeURIComponent(cleanDomain) : '';
   const emailHash = cleanEmail ? md5(cleanEmail) : '';
+  const peopleQuery = cleanSenderName || (hasValidAt ? cleanEmail : '');
+  const spotifyQuery = cleanSenderName || extractedLocal || (cleanEmail || '');
 
   return {
     gravatarProfile: emailHash ? `https://gravatar.com/${emailHash}` : null,
-    gravatarVerify: cleanEmail ? `https://en.gravatar.com/site/check/${encodedEmail}` : null,
-    openpgpSearch: cleanEmail ? `https://keys.openpgp.org/search?q=${encodedEmail}` : null,
-    githubUserSearch: cleanEmail ? `https://github.com/search?q=${encodedEmail}&type=users` : null,
-    whoisIcann: cleanDomain ? `https://lookup.icann.org/en/lookup?q=${encodedDomain}` : null,
-    mxToolbox: cleanDomain ? `https://mxtoolbox.com/SuperTool.aspx?action=mx%3a${encodedDomain}` : null,
-    googleDigMx: cleanDomain ? `https://toolbox.googleapps.com/apps/dig/#MX/${encodedDomain}` : null,
-    googleDigTxt: cleanDomain ? `https://toolbox.googleapps.com/apps/dig/#TXT/${encodedDomain}` : null,
-    linkedinManualSearch: cleanEmail
-      ? `https://duckduckgo.com/?q=${encodeURIComponent(`"${cleanEmail}" site:linkedin.com`)}`
+    gravatarVerify: encodedEmail ? `https://gravatar.com/site/check/${encodedEmail}` : null,
+    openpgpSearch: encodedEmail ? `https://keys.openpgp.org/search?q=${encodedEmail}` : null,
+    openpgpHome: 'https://keys.openpgp.org/',
+    githubUserSearch: encodedEmail ? `https://github.com/search?q=${encodedEmail}&type=users` : null,
+    githubNameSearch: cleanSenderName
+      ? `https://github.com/search?q=${encodeURIComponent(cleanSenderName)}&type=users`
       : null,
-    webMentionSearch: cleanEmail
+    whoisCom: encodedDomain ? `https://www.whois.com/whois/${encodedDomain}` : null,
+    whoisIcann: encodedDomain ? `https://lookup.icann.org/en/lookup?name=${encodedDomain}` : null,
+    mxToolbox: encodedDomain ? `https://mxtoolbox.com/SuperTool.aspx?action=mx%3a${encodedDomain}` : null,
+    googleDigMx: encodedDomain ? `https://toolbox.googleapps.com/apps/dig/#MX/${encodedDomain}` : null,
+    googleDigTxt: encodedDomain ? `https://toolbox.googleapps.com/apps/dig/#TXT/${encodedDomain}` : null,
+    linkedinPeopleSearch: peopleQuery
+      ? `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(peopleQuery)}`
+      : null,
+    linkedinWebFallback: peopleQuery
+      ? `https://duckduckgo.com/?q=${encodeURIComponent(`"${peopleQuery}" site:linkedin.com`)}`
+      : null,
+    spotifySearch: spotifyQuery
+      ? `https://open.spotify.com/search/${encodeURIComponent(spotifyQuery)}`
+      : null,
+    spotifyWebFallback: spotifyQuery
+      ? `https://duckduckgo.com/?q=${encodeURIComponent(`"${spotifyQuery}" site:open.spotify.com`)}`
+      : null,
+    webMentionSearch: encodedEmail
       ? `https://duckduckgo.com/?q=${encodeURIComponent(`"${cleanEmail}"`)}`
       : null,
   };
@@ -426,7 +448,7 @@ export async function checkGitHubPublicProfile(email, options = {}) {
  * Combines live checks, structure analysis, domain heuristics, rate-limit indicators, and exposure summary.
  */
 export async function discoverEmailFootprint(inputEmail, options = {}) {
-  const { isSample = false, sampleId = null, onProgress = () => {}, signal = null } = options;
+  const { isSample = false, sampleId = null, senderName = '', onProgress = () => {}, signal = null } = options;
 
   // 1. If sample scenario is selected, load curated demonstration data
   if (isSample && sampleId) {
@@ -493,6 +515,8 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
 
   const services = [];
 
+  const senderLinks = buildSenderLookupLinks(email, domain, senderName);
+
   // Service 1: Gravatar / WordPress.com
   services.push({
     id: 'gravatar',
@@ -503,8 +527,14 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     timestamp: 'Live Query',
     avatarUrl: gravatarResult.avatarUrl,
     profileUrl: gravatarResult.profileUrl,
+    fallbackUrl: senderLinks.gravatarVerify,
+    actionLabel: gravatarResult.status === 'CONFIRMED' ? 'View Gravatar Profile' : 'Gravatar Email Check',
+    fallbackLabel: gravatarResult.status === 'CONFIRMED' ? 'Email Check' : null,
     sourceType: gravatarResult.sourceType,
-    explanation: 'Gravatar stores public avatars indexed by MD5 email hashes. A live HTTP 200 image response confirms an active account exists.',
+    explanation:
+      gravatarResult.status === 'CONFIRMED'
+        ? 'Gravatar stores public avatars indexed by MD5 email hashes. A live HTTP 200 image response confirms an active account exists.'
+        : 'No public avatar matched the computed MD5 hash. Opening Gravatar lets you verify manually by email without hitting a 404 profile page.',
     limitations: 'Gravatar confirms account registration, but does not provide account activity or password security status.'
   });
 
@@ -517,12 +547,17 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     evidence: pgpResult.evidence,
     timestamp: 'Live Query',
     profileUrl: pgpResult.profileUrl,
+    fallbackUrl: senderLinks.openpgpHome,
+    actionLabel: 'OpenPGP Key Search',
+    fallbackLabel: 'Keyserver Home',
     sourceType: pgpResult.sourceType,
     explanation: pgpResult.explanation,
     limitations: pgpResult.limitations
   });
 
-  // Service 3: GitHub Developer Platform (Live query result)
+  // Service 3: GitHub Developer Platform (Live query result; never fabricates /username)
+  const hasVerifiedGitHubProfile =
+    githubResult.status === 'POSSIBLE_MATCH' && Boolean(githubResult.username && githubResult.profileUrl);
   services.push({
     id: 'github',
     name: 'GitHub Developer Platform',
@@ -531,15 +566,20 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
     evidence: githubResult.evidence,
     timestamp: 'Live Query',
     avatarUrl: githubResult.avatarUrl,
-    profileUrl: githubResult.profileUrl,
+    profileUrl: hasVerifiedGitHubProfile ? githubResult.profileUrl : senderLinks.githubUserSearch,
+    fallbackUrl: hasVerifiedGitHubProfile ? senderLinks.githubUserSearch : senderLinks.githubNameSearch,
+    actionLabel: hasVerifiedGitHubProfile ? 'View GitHub Match' : 'GitHub User Search',
+    fallbackLabel: hasVerifiedGitHubProfile
+      ? 'GitHub Search'
+      : senderLinks.githubNameSearch
+      ? 'Search by Name'
+      : null,
     sourceType: githubResult.sourceType,
     explanation: githubResult.explanation,
     limitations: githubResult.limitations
   });
 
-  const senderLinks = buildSenderLookupLinks(email, domain);
-
-  // Service 4: Email Syntax & Domain Federation (BehindTheEmail Intelligence)
+  // Service 4: Email Syntax & Domain Federation (WHOIS Lookup)
   services.push({
     id: 'email-structure',
     name: 'Email Syntax & Domain Federation',
@@ -549,10 +589,10 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       ? `Subaddressed alias detected: tag "+${emailIntelligence.subaddressTag}", base mailbox "${emailIntelligence.baseEmail}"`
       : `RFC 5322 compliant syntax on domain "${domain}" (${domainInfo.providerName})`,
     timestamp: 'Local Analysis',
-    profileUrl: senderLinks.whoisIcann,
-    fallbackUrl: senderLinks.mxToolbox,
-    actionLabel: 'ICANN WHOIS Lookup',
-    fallbackLabel: 'MXToolbox',
+    profileUrl: senderLinks.whoisCom,
+    fallbackUrl: senderLinks.whoisIcann,
+    actionLabel: 'WHOIS Domain Lookup',
+    fallbackLabel: 'ICANN Lookup',
     sourceType: 'local_analysis',
     explanation: emailIntelligence.hasSubaddress
       ? `Uses RFC 5233 subaddressing (+${emailIntelligence.subaddressTag}). Emails route to ${emailIntelligence.baseEmail}.`
@@ -571,7 +611,7 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       timestamp: 'Domain Heuristic',
       profileUrl: senderLinks.googleDigMx,
       fallbackUrl: senderLinks.mxToolbox,
-      actionLabel: 'Inspect MX in Dig',
+      actionLabel: 'Google Dig MX',
       fallbackLabel: 'MXToolbox',
       sourceType: 'local_analysis',
       explanation: 'Domain matches Google consumer mail routing heuristics locally. No live DNS MX or mailbox check was executed.',
@@ -587,7 +627,7 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       timestamp: 'Not Checked',
       profileUrl: senderLinks.googleDigMx,
       fallbackUrl: senderLinks.mxToolbox,
-      actionLabel: 'Inspect MX in Dig',
+      actionLabel: 'Google Dig MX',
       fallbackLabel: 'MXToolbox',
       sourceType: 'local_analysis',
       explanation: 'Custom and enterprise domains can host mail on Google Workspace without matching consumer domain names. DNS MX routing was not queried in-browser.',
@@ -606,8 +646,8 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       timestamp: 'Domain Heuristic',
       profileUrl: senderLinks.mxToolbox,
       fallbackUrl: senderLinks.googleDigTxt,
-      actionLabel: 'Inspect MX / SPF',
-      fallbackLabel: 'TXT Lookup',
+      actionLabel: 'MXToolbox Lookup',
+      fallbackLabel: 'Google Dig TXT',
       sourceType: 'local_analysis',
       explanation: 'Domain matches Microsoft consumer mail heuristics locally (Outlook/Hotmail/Live/MSN). This does not verify an enterprise Microsoft 365 tenant or active mailbox.',
       limitations: 'Proves consumer domain match only. Individual mailbox status and enterprise tenant federation require authenticated DNS/directory queries.'
@@ -622,45 +662,51 @@ export async function discoverEmailFootprint(inputEmail, options = {}) {
       timestamp: 'Not Checked',
       profileUrl: senderLinks.mxToolbox,
       fallbackUrl: senderLinks.googleDigTxt,
-      actionLabel: 'Inspect MX / SPF',
-      fallbackLabel: 'TXT Lookup',
+      actionLabel: 'MXToolbox Lookup',
+      fallbackLabel: 'Google Dig TXT',
       sourceType: 'local_analysis',
       explanation: 'Custom domains may still use Microsoft 365 / Exchange Online. Because browser-side checks do not run DNS MX queries, tenant status is inconclusive.',
       limitations: 'A custom domain or personal consumer Microsoft account cannot be ruled out without live DNS or authenticated directory lookup.'
     });
   }
 
-  // Service 7: LinkedIn Professional Network (Guarded)
+  // Service 7: LinkedIn Professional Network (People Search + Web Search Fallback; Login Required)
   services.push({
     id: 'linkedin',
     name: 'LinkedIn Professional Network',
     category: 'Professional Networks',
     status: 'UNAVAILABLE',
-    evidence: 'Direct enumeration restricted by platform rate limits & anti-scraping controls',
-    timestamp: 'Manual Verification Required',
-    profileUrl: null,
-    manualSearchUrl: senderLinks.linkedinManualSearch,
-    actionLabel: 'Manual Web Search',
+    evidence: 'Direct automated lookup restricted; manual people search requires LinkedIn sign-in',
+    timestamp: 'Login Required',
+    profileUrl: senderLinks.linkedinPeopleSearch,
+    fallbackUrl: senderLinks.linkedinWebFallback,
+    actionLabel: 'LinkedIn People Search',
+    fallbackLabel: 'Web Search Fallback',
+    requiresLogin: true,
     requiresManualVerification: true,
     sourceType: 'unavailable',
-    explanation: 'LinkedIn strictly blocks unauthenticated account existence checks to protect member privacy.',
-    limitations: 'CyberShield adheres to ethical guidelines and does not attempt to bypass platform anti-scraping defenses.'
+    explanation:
+      'LinkedIn restricts unauthenticated profile discovery and redirects people search through a login wall. Opening search results does not confirm an account exists.',
+    limitations: 'Requires manual LinkedIn authentication or reviewing the public search fallback.'
   });
 
-  // Service 8: Spotify Media (Guarded)
+  // Service 8: Spotify Media (Guarded; Manual Search Only)
   services.push({
     id: 'spotify',
     name: 'Spotify Media',
     category: 'Entertainment & Media',
     status: 'UNAVAILABLE',
-    evidence: 'Direct enumeration restricted by platform authentication defenses',
-    timestamp: 'Unavailable',
-    profileUrl: null,
-    manualSearchUrl: null,
+    evidence: 'Direct email account enumeration restricted by platform defenses',
+    timestamp: 'Manual Search Only',
+    profileUrl: senderLinks.spotifySearch,
+    fallbackUrl: senderLinks.spotifyWebFallback,
+    actionLabel: 'Spotify Web Search',
+    fallbackLabel: 'Web Search Fallback',
     requiresManualVerification: true,
     sourceType: 'unavailable',
-    explanation: 'Commercial streaming services enforce rate-limiting to prevent automated account discovery.',
-    limitations: 'Passive verification is not supported without interactive authentication.'
+    explanation:
+      'Spotify does not verify email addresses publicly. Web search uses sender display name or local-part keywords and does not prove email ownership.',
+    limitations: 'Public keyword matches do not verify an account is tied to the target email address.'
   });
 
   // Aggregate Public Profiles collection
