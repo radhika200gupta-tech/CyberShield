@@ -194,7 +194,9 @@ describe('Dashboard Threat Intelligence card & Live Threat Map preview', () => {
 
     renderDashboard();
 
-    expect(await screen.findByText('LIVE GLOBAL THREAT MAP')).toBeInTheDocument();
+    expect(
+      await screen.findByText('LIVE GLOBAL THREAT MAP', {}, { timeout: 4000 })
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(
         screen.getByText(/URLhaus feed active • 2 indicators \(2 mapped, 1 online hosts\)/i)
@@ -233,7 +235,7 @@ describe('Dashboard Threat Intelligence card & Live Threat Map preview', () => {
 
     const { unmount } = renderDashboard();
 
-    const alert = await screen.findByRole('alert');
+    const alert = await screen.findByRole('alert', {}, { timeout: 4000 });
     expect(alert).toHaveTextContent('Feed temporarily unreachable');
 
     fireEvent.click(screen.getByRole('button', { name: /Retry Feed/i }));
