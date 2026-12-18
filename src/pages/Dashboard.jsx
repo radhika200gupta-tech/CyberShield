@@ -11,6 +11,7 @@ import RiskDistributionChart from '../components/charts/RiskDistributionChart';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../constants/routes';
 import { LiveThreatMapPreview } from './features/ComingSoonFeature';
+import { prefetchRouteChunk } from '../utils/routePrefetch';
 import {
   dashboardCards, weeklyThreats, monthlyScans, riskDistribution, recentActivity,
 } from '../data/mockDashboard';
@@ -94,6 +95,8 @@ export default function Dashboard() {
               <div className="pt-3">
                 <Link
                   to={ROUTES.AI_COPILOT}
+                  onMouseEnter={() => prefetchRouteChunk(ROUTES.AI_COPILOT)}
+                  onFocus={() => prefetchRouteChunk(ROUTES.AI_COPILOT)}
                   className="inline-flex items-center justify-center w-full px-4 py-2 text-xs font-semibold rounded-lg bg-accent/15 text-accent border border-accent/30 hover:bg-accent/25 transition-colors gap-2"
                 >
                   <FiCpu size={14} /> Launch Security Copilot

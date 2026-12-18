@@ -146,8 +146,13 @@ export default function SecurityCommandCenter() {
 
   // Fetch cybersecurity news on mount and whenever the user clicks Refresh or Retry
   useEffect(() => {
-    // AbortController cancels the in-flight fetch request if the component unmounts
+    // AbortController cancels in-flight fetch on unmount or timeout
     const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 8000);
 
     const fetchCybersecurityNews = async () => {
       setIsLoadingNews(true);
@@ -176,16 +181,18 @@ export default function SecurityCommandCenter() {
         );
         setNews(articlesToDisplay);
       } catch (error) {
-        // Ignore AbortError caused by unmount cleanup or a new retry/refresh request
-        if (error.name === "AbortError") {
+        if (error.name === "AbortError" && !timedOut) {
           return;
         }
         setNewsError(
-          error.message || "Unable to load cybersecurity news right now. Please try again."
+          timedOut
+            ? "Cybersecurity news request timed out. Please retry."
+            : error.message || "Unable to load cybersecurity news right now. Please try again."
         );
       } finally {
-        // Avoid updating loading state if this request was already aborted
-        if (!controller.signal.aborted) {
+        clearTimeout(timeoutId);
+        // Avoid updating loading state on clean unmount abort
+        if (!controller.signal.aborted || timedOut) {
           setIsLoadingNews(false);
         }
       }
@@ -195,6 +202,7 @@ export default function SecurityCommandCenter() {
 
     // Cleanup function: abort pending API request when component unmounts
     return () => {
+      clearTimeout(timeoutId);
       controller.abort();
     };
   }, [newsRetryCount]);

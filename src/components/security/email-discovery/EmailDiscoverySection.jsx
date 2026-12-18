@@ -452,7 +452,7 @@ export default function EmailDiscoverySection({
                         Public Profiles & Online Services ({publicProfileServices.length})
                       </h4>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch w-full">
+                    <div className="email-services-grid items-stretch w-full">
                       {publicProfileServices.map((service) => (
                         <ServiceCard key={service.id} service={service} />
                       ))}
@@ -469,7 +469,10 @@ export default function EmailDiscoverySection({
                         Email Security & Cryptographic Registries ({emailSecurityServices.length})
                       </h4>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch w-full">
+                    <div
+                      className="email-services-grid items-stretch w-full"
+                      style={emailSecurityServices.length === 1 ? { maxWidth: '420px' } : undefined}
+                    >
                       {emailSecurityServices.map((service) => (
                         <ServiceCard key={service.id} service={service} />
                       ))}

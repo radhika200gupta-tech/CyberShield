@@ -108,4 +108,30 @@ describe('threatIntelService REST API integration', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('aborts hung feed requests after timeoutMs and falls back cleanly without hanging', async () => {
+    const tweetFeedCsv =
+      '2026-12-13 08:15:00,researcher1,url,https://timed-fallback.example/login,#phishing,https://x.com/example/status/2';
+
+    globalThis.fetch = vi.fn((url, opts) => {
+      if (url === PUBLIC_TWEETFEED_FALLBACK_URL) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/csv' }),
+          text: async () => tweetFeedCsv,
+        });
+      }
+      return new Promise((_, reject) => {
+        opts?.signal?.addEventListener('abort', () => {
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        });
+      });
+    });
+
+    const result = await fetchThreatIntelligenceFeed({ timeoutMs: 25 });
+    expect(result.success).toBe(true);
+    expect(result.isProxy).toBe(false);
+    expect(result.data[0].indicator).toBe('https://timed-fallback.example/login');
+  });
 });

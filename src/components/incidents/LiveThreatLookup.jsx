@@ -15,8 +15,22 @@ export default function LiveThreatLookup({ inv, onSaveEvidence, onAddTimeline })
 
   useEffect(() => {
     let on = true;
-    fetch(`${API_BASE}/api/health`).then((r) => (r.ok ? r.json() : Promise.reject())).then((d) => { if (on) setApiState(d?.ok && d?.apiConfigured ? 'connected' : d?.ok ? 'no-key' : 'offline'); }).catch(() => { if (on) setApiState('offline'); });
-    return () => { on = false; };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    fetch(`${API_BASE}/api/health`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => {
+        if (on) setApiState(d?.ok && d?.apiConfigured ? 'connected' : d?.ok ? 'no-key' : 'offline');
+      })
+      .catch(() => {
+        if (on) setApiState('offline');
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      on = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, []);
 
   const filtered = useMemo(() => (!result?.findings ? [] : filter === 'All' ? result.findings : result.findings.filter((f) => f.status === filter)), [result, filter]);
@@ -29,14 +43,14 @@ export default function LiveThreatLookup({ inv, onSaveEvidence, onAddTimeline })
     if (!target) { setError('Please enter a domain or URL to analyze.'); return; }
     if (loading) return;
     setError(''); setLoading(true);
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000);
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
     try {
       const res = await fetch(`${API_BASE}/api/threat-lookup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target }), signal: controller.signal });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || (res.status === 502 ? 'Backend server unreachable (HTTP 502). Start it with "npm run server".' : `Request failed (HTTP ${res.status})`));
       setResult(data); setFilter('All');
     } catch (err) {
-      setResult(null); setError(err.name === 'AbortError' ? 'Lookup timed out after 10s.' : (err.message || 'Unable to reach threat intelligence backend.'));
+      setResult(null); setError(err.name === 'AbortError' ? 'Lookup timed out after 12s — if using a sleeping free-tier backend, please retry in a few seconds.' : (err.message || 'Unable to reach threat intelligence backend.'));
     } finally { clearTimeout(timer); setLoading(false); }
   };
 

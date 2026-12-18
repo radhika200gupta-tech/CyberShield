@@ -218,8 +218,8 @@ function lookupCcTld(hostname) {
  * Asynchronously geolocate an IPv4 host with rate-limited fallback and memory cache.
  * Uses public CORS-enabled freeipapi.com for real-time resolution when available.
  */
-export async function geolocateIpAddress(ip) {
-  if (!ip || !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) {
+export async function geolocateIpAddress(ip, externalSignal = null) {
+  if (!ip || !/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) || externalSignal?.aborted) {
     return null;
   }
 
@@ -236,14 +236,17 @@ export async function geolocateIpAddress(ip) {
   }
 
   // Attempt live freeipapi.com lookup
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2000);
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timeoutId = setTimeout(() => controller.abort(), 2000);
 
+  try {
     const res = await fetch(`https://freeipapi.com/api/json/${ip}`, {
       signal: controller.signal
     });
-    clearTimeout(timeoutId);
 
     if (res.ok) {
       const data = await res.json();
@@ -265,7 +268,12 @@ export async function geolocateIpAddress(ip) {
       }
     }
   } catch {
-    // Network timeout or blocked: leave unmapped rather than guessing
+    // Network timeout, abort, or blocked: leave unmapped rather than guessing
+  } finally {
+    clearTimeout(timeoutId);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 
   return null;
@@ -326,26 +334,36 @@ export function enrichThreatRecordSync(threat) {
  * Enriches an array of threats synchronously first,
  * then background-enriches unmatched IPs via freeipapi.
  */
-export async function enrichThreatsAsync(threats, onProgress) {
-  // 1. Initial synchronous pass
+export async function enrichThreatsAsync(threats, onProgress, options = {}) {
+  const { signal = null, maxLiveLookups = 30 } = options || {};
+
+  // 1. Initial synchronous pass: publish immediately so UI renders without waiting on external IP lookups
   const enriched = threats.map(enrichThreatRecordSync);
+  if (typeof onProgress === 'function' && !signal?.aborted) {
+    onProgress(enriched);
+  }
 
   // 2. Identify unique un-geolocated IP hosts to resolve in background
   const pendingIps = Array.from(new Set(
     enriched
       .filter(t => !t.isGeolocated && t.evidence?.isIpAddress)
       .map(t => t.evidence.host)
-  )).slice(0, 30); // Up to 30 distinct unmapped IPs
+  )).slice(0, maxLiveLookups);
 
-  if (pendingIps.length === 0) {
+  if (pendingIps.length === 0 || signal?.aborted) {
     return enriched;
   }
 
   // Resolve pending in small chunks of 5 to avoid browser request saturation
   const chunkSize = 5;
   for (let i = 0; i < pendingIps.length; i += chunkSize) {
+    if (signal?.aborted) break;
     const chunk = pendingIps.slice(i, i + chunkSize);
-    await Promise.all(chunk.map(ip => geolocateIpAddress(ip)));
+    await Promise.all(chunk.map(ip => geolocateIpAddress(ip, signal)));
+  }
+
+  if (signal?.aborted) {
+    return enriched;
   }
 
   // Re-enrich with newly acquired cache entries
