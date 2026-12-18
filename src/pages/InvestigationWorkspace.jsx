@@ -2,11 +2,14 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FiArrowLeft, FiFileText, FiAlertTriangle, FiAlertCircle, FiCheckCircle, FiClock, FiPlus, FiTrash2, FiEdit2, FiSearch, FiX, FiCheck, FiChevronRight, FiActivity, FiShare2, FiRefreshCw } from 'react-icons/fi';
 import Button from '../components/common/Button';
+import LiveThreatLookup from '../components/incidents/LiveThreatLookup';
 import { getIncidents, getInvestigation, saveInvestigation, getAvailableScanners, REL_TYPES, EV_TYPES } from '../utils/incidentStorage';
 import { ROUTES } from '../constants/routes';
 
 const STAGES = ['Review incident', 'Collect evidence', 'Build timeline', 'Document findings', 'Review investigation'];
 const NODE_COLS = { incident: { stroke: '#00e5bf', fill: '#092523', text: '#00e5bf', badge: 'bg-primary/20 text-primary border-primary/30', icon: '🛡️' }, url: { stroke: '#38bdf8', fill: '#0a2336', text: '#38bdf8', badge: 'bg-sky-500/20 text-sky-400 border-sky-500/30', icon: '🔗' }, qr: { stroke: '#c084fc', fill: '#221136', text: '#c084fc', badge: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: '▦' }, scanner: { stroke: '#fbbf24', fill: '#2d2008', text: '#fbbf24', badge: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: '⚡' }, evidence: { stroke: '#2dd4bf', fill: '#082522', text: '#2dd4bf', badge: 'bg-teal-500/20 text-teal-400 border-teal-500/30', icon: '📄' }, screenshot: { stroke: '#34d399', fill: '#0c271d', text: '#34d399', badge: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30', icon: '📷' }, finding: { stroke: '#f43f5e', fill: '#330c17', text: '#f43f5e', badge: 'bg-rose-500/20 text-rose-400 border-rose-500/30', icon: '⚠️' } };
+const tlMs = (ts) => { const n = Date.parse(ts); return Number.isNaN(n) ? 0 : n; };
+const fmtTl = (ts) => (!ts || !/^\d{4}-\d{2}-\d{2}T/.test(ts) || Number.isNaN(Date.parse(ts)) ? ts : new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
 const makeDnsEv = (res, blk) => ({ id: `ev-bdns-${Date.now()}`, title: res.domain, type: 'URL', source: 'BoundaryDNS CTI', description: `BoundaryDNS verdict: ${blk ? 'BLOCKED' : 'ALLOWED'} (action: ${res.action || 'evaluated'}${res.reason ? `, reason: ${res.reason}` : ''}). Evaluation source: Boundary Logic Labs threat intel.`, relevance: blk ? 'High' : 'Low', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
 
 export default function InvestigationWorkspace() {
@@ -65,7 +68,7 @@ export default function InvestigationWorkspace() {
   });
 
   const saveEv = (item) => { updateInv((p) => ({ ...p, evidence: p.evidence.some((e) => e.id === item.id) ? p.evidence.map((e) => e.id === item.id ? item : e) : [item, ...p.evidence], relationships: p.relationships.some((r) => r.to === item.id) ? p.relationships : [...p.relationships, { id: `rel-${item.id}`, from: 'incident', to: item.id, label: 'supports' }] })); setModal(null); };
-  const saveTl = (item) => { updateInv((p) => ({ ...p, timeline: (p.timeline.some((t) => t.id === item.id) ? p.timeline.map((t) => t.id === item.id ? item : t) : [...p.timeline, item]).sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || '')) })); setModal(null); };
+  const saveTl = (item) => { const entry = { ...item, timestamp: item.timestamp || new Date().toISOString() }; updateInv((p) => ({ ...p, timeline: (p.timeline.some((t) => t.id === entry.id) ? p.timeline.map((t) => t.id === entry.id ? entry : t) : [entry, ...p.timeline]).sort((a, b) => tlMs(b.timestamp) - tlMs(a.timestamp)) })); setModal(null); };
   const saveFn = (item) => { updateInv((p) => ({ ...p, findings: p.findings.some((f) => f.id === item.id) ? p.findings.map((f) => f.id === item.id ? item : f) : [...p.findings, item], relationships: p.relationships.some((r) => r.to === item.id) ? p.relationships : [...p.relationships, { id: `rel-${item.id}`, from: 'incident', to: item.id, label: item.classification === 'False Positive' ? 'contradicts' : 'related to' }] })); setModal(null); };
   const delItem = () => {
     const { type, id } = modal.data;
@@ -120,7 +123,6 @@ export default function InvestigationWorkspace() {
     if (!dnsResult?.domain || isDnsSaved) return;
     saveEv(makeDnsEv(dnsResult, Boolean(dnsResult.blocked)));
   };
-
   if (!incident || !inv) return <div className="p-10 text-center text-text-muted space-y-3"><FiAlertCircle size={32} className="text-amber-400 mx-auto" /><p className="text-sm">No Incident Selected.</p><Button variant="primary" size="sm" onClick={() => navigate(ROUTES.INCIDENTS)}>Command Center</Button></div>;
   const checkDone = inv.checklist.filter(Boolean).length;
 
@@ -223,6 +225,8 @@ export default function InvestigationWorkspace() {
         )}
       </div>
 
+      <LiveThreatLookup inv={inv} onSaveEvidence={saveEv} onAddTimeline={saveTl} />
+
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 items-stretch">
         <div className="bg-[#0b101b] border border-border/80 rounded-xl p-3 flex flex-col justify-between shadow space-y-2">
           <div className="space-y-2">
@@ -234,8 +238,8 @@ export default function InvestigationWorkspace() {
 
         <div className="bg-[#0b101b] border border-border/80 rounded-xl p-3 flex flex-col justify-between shadow space-y-2">
           <div className="space-y-2">
-            <div className="flex items-center justify-between"><h3 className="font-display font-bold text-xs uppercase text-text-primary flex items-center gap-1.5"><FiClock size={12} className="text-accent" /> Timeline ({inv.timeline.length})</h3><button onClick={() => setModal({ type: 'tl', data: { id: `tl-${Date.now()}`, title: '', type: 'Analyst Action', description: '', timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } })} className="text-[10px] font-bold text-accent hover:underline flex items-center gap-0.5 cursor-pointer"><FiPlus size={11} /> Add</button></div>
-            <div className="relative pl-2.5 border-l border-border/80 space-y-2.5 max-h-60 overflow-y-auto">{inv.timeline.map((evt) => (<div key={evt.id} className="relative group text-[10px]"><span className="absolute -left-[14px] top-1 w-1.5 h-1.5 rounded-full bg-accent" /><div className="flex items-center justify-between gap-1"><span className="font-mono text-[8px] text-text-muted">{evt.timestamp}</span><span className="px-1 py-0.2 rounded text-[8px] font-mono bg-bg-elevated border border-border text-accent">{evt.type}</span><button onClick={() => setModal({ type: 'del', data: { type: 'timeline', id: evt.id, name: evt.title } })} className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-danger cursor-pointer"><FiTrash2 size={9} /></button></div><p className="font-semibold text-text-primary mt-0.5">{evt.title}</p><p className="text-[9px] text-text-secondary leading-snug">{evt.description}</p></div>))}</div>
+            <div className="flex items-center justify-between"><h3 className="font-display font-bold text-xs uppercase text-text-primary flex items-center gap-1.5"><FiClock size={12} className="text-accent" /> Timeline ({inv.timeline.length})</h3><button onClick={() => setModal({ type: 'tl', data: { id: `tl-${Date.now()}`, title: '', type: 'Analyst Action', description: '', timestamp: new Date().toISOString() } })} className="text-[10px] font-bold text-accent hover:underline flex items-center gap-0.5 cursor-pointer"><FiPlus size={11} /> Add</button></div>
+            <div className="relative pl-2.5 border-l border-border/80 space-y-2.5 max-h-60 overflow-y-auto">{[...inv.timeline].sort((a, b) => tlMs(b.timestamp) - tlMs(a.timestamp)).map((evt) => (<div key={evt.id} className="relative group text-[10px]"><span className="absolute -left-[14px] top-1 w-1.5 h-1.5 rounded-full bg-accent" /><div className="flex items-center justify-between gap-1"><span className="font-mono text-[8px] text-text-muted">{fmtTl(evt.timestamp)}</span><span className="px-1 py-0.2 rounded text-[8px] font-mono bg-bg-elevated border border-border text-accent">{evt.type}</span><button onClick={() => setModal({ type: 'del', data: { type: 'timeline', id: evt.id, name: evt.title } })} className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-danger cursor-pointer"><FiTrash2 size={9} /></button></div><p className="font-semibold text-text-primary mt-0.5">{evt.title}</p><p className="text-[9px] text-text-secondary leading-snug">{evt.description}</p></div>))}</div>
           </div>
         </div>
 

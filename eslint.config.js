@@ -19,7 +19,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/**/*.{test,spec}.{js,jsx}', 'src/test/**/*.js'],
+    files: ['src/**/*.{test,spec}.{js,jsx}', 'src/test/**/*.js', 'tests/**/*.js'],
     languageOptions: {
       globals: {
         ...globals.browser,
@@ -34,5 +34,9 @@ export default defineConfig([
         vi: 'readonly',
       },
     },
+  },
+  {
+    files: ['backend/**/*.js', 'tests/**/*.js'],
+    languageOptions: { globals: { ...globals.node } },
   },
 ])
